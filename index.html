@@ -31735,15 +31735,33 @@ function wcTrackPct(key){ var p=wcLoad(), keys=WC_TRACKS[key].parts||[key], done
 var WC_VOICE=null, WC_GENDER=null;
 function wcGender(){ if(WC_GENDER) return WC_GENDER; try{ var g=(typeof Store!=='undefined')&&Store.get('ican_wc_voice'); if(g==='m'||g==='f') WC_GENDER=g; }catch(e){} return WC_GENDER||'f'; }
 function wcSetGender(g){ WC_GENDER=(g==='m')?'m':'f'; WC_VOICE=null; try{ if(typeof Store!=='undefined') Store.set('ican_wc_voice',WC_GENDER); }catch(e){} }
-function wcVoice(){ if(WC_VOICE) return WC_VOICE; try{ var vs=window.speechSynthesis.getVoices()||[]; var en=vs.filter(function(v){return /^en(-|_|$)/i.test(v.lang||'');}); var pool=en.length?en:vs;
-  var fem=/(female|samantha|victoria|karen|moira|tessa|serena|fiona|amelie|joanna|salli|kendra|kimberly|aria|jenny|sonia|libby|hazel|zira|susan|catherine|google uk english female|google us english)/i;
-  var mal=/(\bmale\b|daniel|alex|fred|thomas|oliver|arthur|george|james|ryan|guy|davis|tony|brian|aaron|liam|google uk english male|microsoft david|microsoft mark|rishi|gordon)/i;
-  var g=wcGender(), pick=null;
-  if(g==='m'){ pick=pool.filter(function(v){return mal.test(v.name||'');})[0]
-      ||pool.filter(function(v){ var s=(v.name||'')+(v.voiceURI||''); return /male/i.test(s)&&!/female/i.test(s); })[0]; }
-  else { pick=pool.filter(function(v){return fem.test(v.name||'');})[0]
-      ||pool.filter(function(v){return /female/i.test((v.name||'')+(v.voiceURI||''));})[0]; }
-  WC_VOICE=pick||pool.filter(function(v){return /en-GB/i.test(v.lang||'');})[0]||pool[0]||null; }catch(e){} return WC_VOICE; }
+/* Pick the most HUMAN-sounding English voice the device offers. Modern browsers
+   expose high-quality "Natural / Neural / Online / Premium / Enhanced" voices
+   (Edge's Microsoft ...Online (Natural), Chrome's Google voices, Apple's Siri /
+   premium voices) that sound far more human than the old local "Desktop" ones.
+   We score every voice, keep the chosen gender, and take the best. */
+var WC_FEM=/(female|samantha|victoria|karen|moira|tessa|serena|fiona|amelie|joanna|salli|kendra|kimberly|aria|jenny|libby|sonia|hazel|zira|susan|catherine|michelle|ava|emma|clara|nanci|google uk english female|google us english)/i;
+var WC_MAL=/(\bmale\b|daniel|alex|fred|thomas|oliver|arthur|george|james|ryan|guy|davis|tony|brian|aaron|liam|eric|roger|steffan|microsoft david|microsoft mark|google uk english male|rishi|gordon)/i;
+function wcVoiceGender(v){ var s=((v.name||'')+' '+(v.voiceURI||'')).toLowerCase(); if(WC_MAL.test(s)&&!WC_FEM.test(s)) return 'm'; if(WC_FEM.test(s)) return 'f'; return '?'; }
+function wcVoiceScore(v,g){ var s=((v.name||'')+' '+(v.voiceURI||'')).toLowerCase(), p=0;
+  if(/natural|neural/.test(s)) p+=60;
+  if(/premium|enhanced/.test(s)) p+=45;
+  if(/\bonline\b/.test(s)) p+=30;
+  if(/siri/.test(s)) p+=50;
+  if(/google/.test(s)) p+=25;
+  if(v.localService===false) p+=18;                 /* cloud voices are usually nicer */
+  if(/desktop|compact|e-?speak|pico|espeak/.test(s)) p-=40;   /* the robotic locals */
+  if(/microsoft (david|zira|mark|hazel|susan) /.test(s)) p-=15;
+  if(/^en-gb/.test((v.lang||'').toLowerCase())) p+=6;
+  else if(/^en-us/.test((v.lang||'').toLowerCase())) p+=3;
+  var vg=wcVoiceGender(v); if(vg===g) p+=35; else if(vg!=='?') p-=30;
+  return p; }
+function wcVoice(){ if(WC_VOICE) return WC_VOICE; try{ var vs=window.speechSynthesis.getVoices()||[]; if(!vs.length) return null;
+  var en=vs.filter(function(v){return /^en(-|_|$)/i.test(v.lang||'');}); var pool=en.length?en:vs; var g=wcGender();
+  var best=pool.slice().sort(function(a,b){ return wcVoiceScore(b,g)-wcVoiceScore(a,g); })[0];
+  WC_VOICE=best||pool.filter(function(v){return /en-GB/i.test(v.lang||'');})[0]||pool[0]||null; }catch(e){} return WC_VOICE; }
+/* voices often load asynchronously — recompute once the real list arrives */
+try{ if(window.speechSynthesis&&window.speechSynthesis.addEventListener){ window.speechSynthesis.addEventListener('voiceschanged',function(){ WC_VOICE=null; }); } }catch(e){}
 function wcSpeak(t,rate,onend){ try{ var s=window.speechSynthesis; if(!s) throw 0; var u=new SpeechSynthesisUtterance(t); u.lang="en-GB"; var v=wcVoice(); if(v) u.voice=v; u.rate=rate||.85; var fired=false; var fin=function(){ if(!fired){ fired=true; if(onend) onend(); } }; u.onend=fin; u.onerror=fin; s.speak(u); setTimeout(fin, 900+String(t).length*140/(rate||.85)); }catch(e){ if(onend) setTimeout(onend,300); } }
 function wcStop(){ WC_SEQ++; try{ window.speechSynthesis.cancel(); }catch(e){} }
 function wcLetterName(c){ if(c==="'") return "apostrophe"; if(c==="-") return "hyphen"; if(c===" ") return "space"; return c.toUpperCase()+"."; }
@@ -32463,8 +32481,8 @@ var HH_SETS={"intro":"Which set is “the largest” depends on accent and on ho
   function ensureCSS(){ if(!document.getElementById('ty-css')) document.head.insertAdjacentHTML('beforeend',CSS); }
   /* ---------- Hub: Word Club · Spell & Type ---------- */
   ROUTES.spellType=function(){ ensureCSS();
-    app().innerHTML='<div class="wrap screen"><button class="back" onclick="go(\'dashboard\')">← Home</button><h1 style="font-size:2.1rem">🐝⌨️ Word Club — Spell &amp; Type</h1>'
-     +'<p style="color:var(--muted);max-width:640px">Two keyboard-and-ear workouts. Spell it right — then type it fast.</p><div class="grid c2" style="margin-top:14px">'
+    app().innerHTML='<div class="wrap screen"><button class="back" onclick="go(\'dashboard\')">← Home</button><h1 style="font-size:2.1rem">🐝⌨️ Word Club</h1>'
+     +'<p style="color:var(--muted);max-width:640px">Keyboard-and-ear workouts — spell it right, type it fast, and twist your tongue.</p><div class="grid c2" style="margin-top:14px">'
      +'<button onclick="openWordClub()" style="text-align:left;background:#fff;border:2px solid var(--amber);border-radius:16px;padding:22px;cursor:pointer"><div style="font-size:2rem">🐝</div><h3 style="font-size:1.25rem;margin:6px 0 4px">Spell Quiz</h3>'
      +'<p style="margin:0;font-size:.88rem;color:var(--muted)">Say · Spell · Say. Spelling Bee rounds by school cycle, Challenge Me and the Writer Competition.</p><span class="btn sm" style="margin-top:12px;display:inline-block">Start spelling →</span></button>'
      +'<button onclick="go(\'typing\')" style="text-align:left;background:#fff;border:2px solid var(--line);border-radius:16px;padding:22px;cursor:pointer"><div style="font-size:2rem">⌨️</div><h3 style="font-size:1.25rem;margin:6px 0 4px">Typing Tutor</h3>'
@@ -32524,7 +32542,7 @@ var HH_SETS={"intro":"Which set is “the largest” depends on accent and on ho
     document.body.appendChild(d); };
   var TY_F='all';
   window.tySetField=function(f){ TY_F=f; go('typing',TYPING_ORIGIN); };
-  ROUTES.typing=function(origin){ ensureCSS(); TYPING_ORIGIN = origin==='yl' ? 'yl' : ''; var yl=TYPING_ORIGIN==='yl', back=yl?'ylhub':'spellType', backLabel=yl?'← Foundational':'← Word Club · Spell &amp; Type', R=tyRounds();
+  ROUTES.typing=function(origin){ ensureCSS(); TYPING_ORIGIN = origin==='yl' ? 'yl' : ''; var yl=TYPING_ORIGIN==='yl', back=yl?'ylhub':'spellType', backLabel=yl?'← Foundational':'← Word Club', R=tyRounds();
     function level(chip,k){ var L=TL[k]||TL.fan, items=R[k]; if(!items.length) return ''; var h='';
       FIELDS.forEach(function(F){ if(TY_F!=='all'&&TY_F!==F[0]) return; var it=items.filter(function(t){ return tyField(t)===F[0]; }); if(!it.length) return;
         h+='<h3 class="tyl-fh">'+F[1]+' '+F[2]+' <span>· '+it.length+' round'+(it.length===1?'':'s')+'</span></h3><div class="grid c2">'+it.map(tyCard).join('')+'</div>'; });
@@ -32570,6 +32588,599 @@ var HH_SETS={"intro":"Which set is “the largest” depends on accent and on ho
   typingPaintChar=function(i,cls){ _pc(i,cls); var s=TYPING; if(s&&i>=s.wS&&i<s.wE){ var e=document.getElementById('tc'+i); if(e) e.classList.add('tw'); } };
   var _tf=typingFocus;
   typingFocus=function(pos){ _tf(pos); try{ tyWordMark(pos); }catch(e){} };
+})();
+
+</script>
+<script id="spellTwister">
+/* ===================== WORD CLUB · SPELL TWISTER =====================
+   "The Great Pronunciation Poem" hosted as a Word Club section.
+   Adapted from the icanPW drop-in: same ids/classes (icanPW-scoped),
+   wired to the app's routing and the Word Club speller voice. */
+(function(){
+  if(typeof ROUTES==='undefined') return;
+
+  /* ---------- the module markup (style + structure; script runs via icanPWInit) ---------- */
+  var PW = `<div id="icanPW">
+  <style>
+    #icanPW{--pw-ink:#2b2318;--pw-honey:#e0960f;--pw-honey-d:#b4760a;--pw-cream:#fbf6ec;--pw-card:#fff;--pw-line:#e7dcc6;
+      --pw-teal:#0c7d75;--pw-violet:#5f44a0;--pw-rose:#b44a5e;
+      font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--pw-ink);
+      max-width:880px;margin:0 auto;padding:4px 2px 44px;line-height:1.5;}
+    #icanPW *{box-sizing:border-box;}
+    #icanPW .pw-head{text-align:center;margin-bottom:10px;}
+    #icanPW .pw-bee{font-size:34px;line-height:1;}
+    #icanPW .pw-title{font-family:Georgia,"Times New Roman",serif;font-size:1.7rem;margin:4px 0 2px;color:var(--pw-honey-d);}
+    #icanPW .pw-sub{font-size:.88rem;color:#7a6a4e;letter-spacing:.02em;}
+    #icanPW .pw-bar{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin:12px 0 4px;}
+    #icanPW button{font:inherit;cursor:pointer;border:none;border-radius:999px;padding:8px 16px;background:var(--pw-honey);color:#fff;font-weight:600;transition:transform .08s,background .15s;}
+    #icanPW button:hover{background:var(--pw-honey-d);}
+    #icanPW button:active{transform:scale(.95);}
+    #icanPW .pw-legend{display:flex;gap:6px 16px;flex-wrap:wrap;justify-content:center;margin:8px 0 2px;font-size:.8rem;color:#6a5a3c;}
+    #icanPW .pw-legend span{display:inline-flex;align-items:center;gap:6px;}
+    #icanPW .pw-key{display:inline-flex;align-items:center;justify-content:center;width:17px;height:17px;border-radius:50%;border:1.5px solid;font-size:10px;font-weight:700;}
+    #icanPW .pw-key.h{color:var(--pw-honey-d);border-color:var(--pw-honey);}
+    #icanPW .pw-key.o{color:var(--pw-teal);border-color:var(--pw-teal);}
+    #icanPW .pw-status{min-height:40px;margin:10px auto 16px;max-width:720px;background:#fff6e2;border:1px solid var(--pw-line);border-radius:12px;padding:10px 14px;font-size:.95rem;color:#6a5a3c;text-align:center;}
+    #icanPW .pw-status b{color:var(--pw-honey-d);}
+    #icanPW .pw-tag{font-size:.68rem;text-transform:uppercase;letter-spacing:.05em;font-weight:700;padding:2px 7px;border-radius:6px;margin-right:6px;}
+    #icanPW .pw-poem{background:var(--pw-card);border:1px solid var(--pw-line);border-radius:16px;padding:16px 18px 16px 46px;box-shadow:0 4px 18px rgba(80,60,20,.07);position:relative;}
+    #icanPW .pw-flybee{position:absolute;left:8px;top:0;font-size:25px;line-height:1;pointer-events:none;z-index:6;filter:drop-shadow(0 3px 4px rgba(0,0,0,.22));transition:top .6s cubic-bezier(.34,1.28,.5,1);animation:pwBeeHover 1.9s ease-in-out infinite;will-change:top;}
+    @keyframes pwBeeHover{0%,100%{transform:translateY(0) rotate(-4deg)}50%{transform:translateY(-3px) rotate(4deg)}}
+    #icanPW .pw-flybee.zip{animation:pwBeeZip .42s ease-in-out infinite;}
+    @keyframes pwBeeZip{0%,100%{transform:translateY(0) rotate(-9deg) scale(1.06)}50%{transform:translateY(-5px) rotate(9deg) scale(1.1)}}
+    #icanPW .pw-line.pw-here .pw-tx{background:linear-gradient(90deg,#fff6e2,transparent 70%);border-radius:6px;}
+    #icanPW .pw-stz{margin-bottom:12px;}
+    #icanPW .pw-line{display:flex;align-items:baseline;gap:9px;padding:1px 0;}
+    #icanPW .pw-ln{flex:0 0 30px;text-align:right;font-weight:800;color:#000;font-size:.8rem;font-family:system-ui;}
+    #icanPW .pw-tx{flex:1;font-family:Georgia,"Times New Roman",serif;font-size:1.07rem;line-height:1.55;}
+    #icanPW .pw-say{flex:0 0 auto;background:transparent;color:var(--pw-honey-d);border:1px solid var(--pw-line);border-radius:8px;padding:2px 7px;font-size:.78rem;font-weight:600;}
+    #icanPW .pw-say:hover{background:#fdeccb;}
+    #icanPW .pw-w{cursor:pointer;font-weight:600;}
+    #icanPW .pw-w.het,#icanPW .pw-w.stress{color:var(--pw-honey-d);}
+    #icanPW .pw-w.homo{color:var(--pw-teal);}
+    #icanPW .pw-w.silent{color:var(--pw-violet);}
+    #icanPW .pw-w.break{color:var(--pw-rose);}
+    #icanPW .pw-w:hover{text-decoration:underline;}
+    #icanPW .pw-badge{display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;border-radius:50%;font-size:9px;line-height:1;padding:0;margin:0 1px 0 2px;vertical-align:super;border:1.5px solid;background:#fff;}
+    #icanPW .pw-badge.het{color:var(--pw-honey-d);border-color:var(--pw-honey);}
+    #icanPW .pw-badge.homo{color:var(--pw-teal);border-color:var(--pw-teal);}
+    #icanPW .pw-badge:hover{background:#fdeccb;}
+    #icanPW .pw-sec{margin-top:24px;}
+    #icanPW .pw-sec h3{font-family:Georgia,serif;font-size:1.12rem;margin:0 0 3px;}
+    #icanPW .pw-sec p.note{margin:0 0 11px;font-size:.85rem;color:#7a6a4e;}
+    #icanPW .pw-het{display:flex;flex-wrap:wrap;gap:10px;}
+    #icanPW .pw-het .card{background:#fff;border:1px solid var(--pw-line);border-radius:12px;padding:10px 12px;flex:1 1 210px;}
+    #icanPW .pw-het .hw{font-family:Georgia,serif;font-size:1.1rem;font-weight:700;}
+    #icanPW .pw-het .hh{font-size:.77rem;color:#7a6a4e;margin:2px 0 7px;}
+    #icanPW .pw-het .pair{display:flex;gap:6px;flex-wrap:wrap;}
+    #icanPW .pw-mini{background:#fff6e2;color:var(--pw-honey-d);border:1px solid var(--pw-line);font-weight:600;padding:6px 10px;font-size:.8rem;}
+    #icanPW .pw-mini:hover{background:#fde6bd;}
+    #icanPW .pw-chips{display:flex;flex-wrap:wrap;gap:7px;}
+    #icanPW .pw-chip{background:#fff;border:1px solid var(--pw-line);border-radius:999px;padding:6px 12px;color:var(--pw-ink);font-weight:600;font-size:.9rem;}
+    #icanPW .pw-chip:hover{background:#fde6bd;}
+    #icanPW .pw-chip:before{content:"🔊 ";font-size:.8em;}
+    #icanPW .pw-set{background:#eef8f7;border:1px solid #cfe9e6;border-radius:999px;padding:4px 6px;display:inline-flex;gap:3px;align-items:center;}
+    #icanPW .pw-set b{font-size:.7rem;color:var(--pw-teal);padding:0 3px;}
+    #icanPW .pw-set button{background:#fff;color:var(--pw-teal);border:1px solid #cfe9e6;padding:5px 9px;font-size:.84rem;font-weight:600;}
+    #icanPW .pw-set button:hover{background:#dcf0ee;}
+    #icanPW .pw-foot{margin-top:22px;font-size:.83rem;color:#8a7a5c;text-align:center;font-style:italic;}
+    /* ---- tabs + spelling contest ---- */
+    #icanPW .pw-tabs{display:flex;gap:8px;justify-content:center;margin:4px 0 16px;flex-wrap:wrap;}
+    #icanPW .pw-tab{background:#f3ead6;color:#7a6a4e;border-radius:999px;padding:9px 20px;font-weight:700;}
+    #icanPW .pw-tab:hover{background:#ecdfc2;}
+    #icanPW .pw-tab.on{background:var(--pw-honey);color:#fff;}
+    #icanPW .pw-ct-intro{text-align:center;color:#7a6a4e;font-size:.9rem;max-width:640px;margin:0 auto 14px;}
+    #icanPW .pw-ct-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start;}
+    #icanPW .pw-ct-left{background:#fff;border:1px solid var(--pw-line);border-radius:14px;padding:16px 18px;box-shadow:0 4px 18px rgba(80,60,20,.06);}
+    #icanPW .pw-ct-prog{font-size:.9rem;color:#6a5a3c;margin-bottom:12px;}
+    #icanPW .pw-ct-prog b{color:var(--pw-honey-d);}
+    #icanPW .pw-ct-ctrls{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:11px;}
+    #icanPW .pw-ct-left input{width:100%;font:600 1.08rem Georgia,"Times New Roman",serif;padding:12px 14px;border:2px solid var(--pw-honey);border-radius:10px;outline:none;color:var(--pw-ink);}
+    #icanPW .pw-ct-btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;}
+    #icanPW .pw-ct-btns .pri{background:var(--pw-honey);}
+    #icanPW .pw-ct-btns .ghost{background:#a99a7c;}
+    #icanPW .pw-ct-fb{min-height:1.5em;margin-top:12px;font-weight:700;font-size:.96rem;}
+    #icanPW .pw-ct-fb.ok{color:var(--pw-teal);}
+    #icanPW .pw-ct-fb.no{color:var(--pw-rose);}
+    #icanPW .pw-ct-right{background:#fff6e2;border:1px solid #ecd4a0;border-radius:14px;padding:14px 16px;box-shadow:0 4px 18px rgba(180,120,10,.08);}
+    #icanPW .pw-ct-rtop{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;border-bottom:1px solid #ecd4a0;padding-bottom:9px;}
+    #icanPW .pw-ct-rtop b{color:var(--pw-honey-d);font-size:1rem;}
+    #icanPW .pw-ct-rtop button{background:var(--pw-teal);font-size:.8rem;padding:7px 12px;}
+    #icanPW .pw-ct-rtop button:hover{background:#0a6760;}
+    #icanPW .pw-ct-list{max-height:480px;overflow:auto;}
+    #icanPW .pw-ct-item{display:flex;gap:9px;align-items:baseline;padding:6px 2px;font-family:Georgia,"Times New Roman",serif;font-size:1.03rem;line-height:1.5;border-bottom:1px dashed #ecd4a0;}
+    #icanPW .pw-ct-item .n{flex:0 0 26px;text-align:right;font:700 .78rem system-ui;color:#b4760a;}
+    #icanPW .pw-ct-item .vs{flex:1;color:#2b2318;}
+    #icanPW .pw-ct-item .mk{flex:0 0 auto;font-weight:800;}
+    #icanPW .pw-ct-item.ok .mk{color:#0c9d6e;}
+    #icanPW .pw-ct-item.no .mk{color:#b44a5e;}
+    #icanPW .pw-ct-item.todo{opacity:.48;}
+    #icanPW .pw-ct-empty{color:#8a7a5c;font-style:italic;font-size:.9rem;padding:14px 4px;}
+    @media(max-width:640px){#icanPW .pw-ct-grid{grid-template-columns:1fr;}}
+    #icanPW .pw-ct-pickhd{text-align:center;font-family:Georgia,serif;color:var(--pw-honey-d);margin:2px 0 14px;font-size:1.12rem;}
+    #icanPW .pw-ct-rounds{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:12px 10px;max-width:780px;margin:0 auto;}
+    #icanPW .pw-ct-rbtn{background:radial-gradient(circle at 50% 30%,#ffe9a8,#f4ba3f 60%,#e0960f);border:0;clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%);padding:16px 10px;min-height:104px;text-align:center;color:#5a3d00;font-weight:800;display:flex;flex-direction:column;gap:2px;align-items:center;justify-content:center;cursor:pointer;transition:transform .12s,filter .12s;filter:drop-shadow(0 4px 8px rgba(190,140,10,.25));}
+    #icanPW .pw-ct-rbtn:hover{transform:scale(1.06);filter:drop-shadow(0 6px 12px rgba(190,140,10,.38)) brightness(1.04);}
+    #icanPW .pw-ct-rbtn .rg{font-size:.72rem;color:#6b4a00;font-weight:600;}
+    #icanPW .pw-ct-rbtn .rs{font-size:.74rem;color:#0a5048;font-weight:800;min-height:1em;}
+    #icanPW .pw-ct-rbtn.done{background:radial-gradient(circle at 50% 30%,#d6f4e3,#7fd3a0 62%,#2ea36a);color:#09502f;}
+    #icanPW .pw-ct-rbtn.done .rg{color:#0b5a33;}
+    #icanPW .pw-ct-rbtn.done .rs{color:#064a28;}
+    #icanPW .pw-ct-rndhdr{display:flex;align-items:center;gap:10px;margin-bottom:12px;}
+    #icanPW .pw-ct-rndhdr button{background:#8a7a5c;font-size:.78rem;padding:6px 12px;}
+    #icanPW .pw-ct-rndhdr b{color:var(--pw-honey-d);font-size:1.02rem;}
+    #icanPW .pw-ct-done{background:#eef8f7;border:1px solid #cfe9e6;border-radius:12px;padding:14px 16px;margin-top:12px;text-align:center;}
+    #icanPW .pw-ct-done h4{margin:0 0 4px;font-family:Georgia,serif;color:var(--pw-teal);font-size:1.3rem;}
+    #icanPW .pw-ct-done .sc{font-size:1rem;color:#6a5a3c;margin-bottom:10px;}
+    #icanPW .pw-ct-done .pw-ct-btns{justify-content:center;}
+    #icanPW .pw-ov{position:fixed;inset:0;background:rgba(40,30,15,.45);display:none;align-items:center;justify-content:center;z-index:99999;padding:16px;}
+    #icanPW .pw-ov.open{display:flex;}
+    #icanPW .pw-card2{background:#fff;border-radius:16px;max-width:470px;width:100%;padding:16px 18px 20px;box-shadow:0 20px 60px rgba(0,0,0,.3);max-height:88vh;overflow:auto;}
+    #icanPW .pw-card2 .pw-x{float:right;background:#eee;color:#555;border-radius:50%;width:30px;height:30px;padding:0;font-size:1rem;line-height:1;}
+    #icanPW .pw-card2 h4{margin:2px 0 1px;font-family:Georgia,serif;font-size:1.45rem;color:var(--pw-ink);}
+    #icanPW .pw-card2 .sub{font-size:.8rem;color:#7a6a4e;margin-bottom:12px;}
+    #icanPW .pw-alt{border:1px solid var(--pw-line);border-radius:12px;padding:10px 12px;margin-bottom:9px;}
+    #icanPW .pw-alt .tg{font-weight:700;color:var(--pw-honey-d);font-size:.92rem;}
+    #icanPW .pw-alt.o .tg{color:var(--pw-teal);}
+    #icanPW .pw-alt .sen{font-family:Georgia,serif;margin:4px 0 9px;font-size:1.02rem;}
+    #icanPW .pw-alt .play{font-size:.82rem;padding:6px 14px;}
+    #icanPW .pw-alt.o .play{background:var(--pw-teal);}
+  </style>
+  <div class="pw-head">
+    <div class="pw-bee">🐝</div>
+    <div class="pw-title">The Great Pronunciation Poem</div>
+    <div class="pw-sub">SPELL TWISTER · HETERONYMS · HOMOPHONES · iCAN Academy</div>
+  </div>
+  <div class="pw-tabs">
+    <button type="button" class="pw-tab" data-view="explore">📖 Explore the poem</button>
+    <button type="button" class="pw-tab on" data-view="contest">🏆 Spelling Contest</button>
+  </div>
+  <div id="icanPW-contest">
+    <p class="pw-ct-intro">Hear each verse, spell it exactly as you hear it, then press <b>Spell it!</b>. Each round is <b>10 verses</b> — finish it for a score. (Capital letters and punctuation are not graded — spelling and words are.)</p>
+    <div id="icanPW-ctpick">
+      <div class="pw-ct-pickhd">🏆 Choose a round — 10 verses each</div>
+      <div class="pw-ct-rounds" id="icanPW-ctroundgrid"></div>
+    </div>
+    <div id="icanPW-ctplay" style="display:none">
+      <div class="pw-ct-grid">
+        <div class="pw-ct-left">
+          <div class="pw-ct-rndhdr"><button type="button" id="icanPW-ctback">← Rounds</button><b id="icanPW-ctrname">Round 1</b></div>
+          <div class="pw-ct-prog">Verse <b id="icanPW-ctn">1</b> of <span id="icanPW-cttot">10</span> &nbsp;·&nbsp; Score <b id="icanPW-ctsc">0</b></div>
+          <div class="pw-ct-ctrls">
+            <button type="button" id="icanPW-cthear">🔊 Hear the verse</button>
+            <button type="button" id="icanPW-ctrep" style="background:#8a7a5c">🐢 Slower</button>
+          </div>
+          <input id="icanPW-ctin" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Spell the verse you hear…">
+          <div class="pw-ct-btns">
+            <button type="button" id="icanPW-ctsub" class="pri">Spell it! →</button>
+            <button type="button" id="icanPW-ctskip" class="ghost">Skip / reveal</button>
+          </div>
+          <div class="pw-ct-fb" id="icanPW-ctfb"></div>
+          <div class="pw-ct-done" id="icanPW-ctdone" style="display:none"></div>
+        </div>
+        <div class="pw-ct-right">
+          <div class="pw-ct-rtop"><b id="icanPW-ctrttl">This round</b><button type="button" id="icanPW-ctall">👁 Reveal this round</button></div>
+          <div class="pw-ct-list" id="icanPW-ctlist"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div id="icanPW-explore" style="display:none">
+  <div class="pw-bar">
+    <button type="button" onclick="icanPWReadAll()">▶ Read the whole poem</button>
+    <button type="button" onclick="icanPWStop()" style="background:#8a7a5c;">⏹ Stop</button>
+  </div>
+  <div class="pw-legend">
+    <span><i class="pw-key h">↔</i> same spelling, <b>different sound</b> — tap for the other sound</span>
+    <span><i class="pw-key o">≈</i> same sound, <b>different spelling</b> — tap for the other spellings</span>
+  </div>
+  <div class="pw-status" id="icanPW-status">Tap a <b>coloured word</b> for its twins · tap <b>🔊</b> to read a line aloud.</div>
+  <div class="pw-poem" id="icanPW-poem"></div>
+  <div class="pw-sec">
+    <h3 style="color:var(--pw-honey-d)">↔ Heteronyms — one spelling, two sounds</h3>
+    <p class="note">Tap a sound to hear it in a sentence.</p>
+    <div class="pw-het" id="icanPW-het"></div>
+  </div>
+  <div class="pw-sec">
+    <h3 style="color:var(--pw-honey-d)">↔ Stress-shift homographs — noun vs. verb</h3>
+    <p class="note">The stress jumps (REcord → reCORD). Tap each to hear it.</p>
+    <div class="pw-het" id="icanPW-stress"></div>
+  </div>
+  <div class="pw-sec">
+    <h3 style="color:var(--pw-teal)">≈ Homophones — same sound, different spelling</h3>
+    <p class="note">A "which spelling?" dictation bank. Tap any word to hear the shared sound.</p>
+    <div class="pw-chips" id="icanPW-homo"></div>
+  </div>
+  <div class="pw-sec">
+    <h3 style="color:var(--pw-violet)">🤫 Silent letters</h3>
+    <p class="note">Tap to hear — then spell the letter that hides.</p>
+    <div class="pw-chips" id="icanPW-silent"></div>
+  </div>
+  <div class="pw-sec">
+    <h3 style="color:var(--pw-rose)">🐝 Spelling traps — look alike, sound apart</h3>
+    <p class="note">The main bee list. Tap to hear, then spell.</p>
+    <div class="pw-chips" id="icanPW-break"></div>
+  </div>
+  <div class="pw-foot">iCAN Academy · Multiliteracies Learning Space — Word Club</div>
+  </div>
+  <div class="pw-ov" id="icanPW-ov"><div class="pw-card2" id="icanPW-pop"></div></div>
+</div>`;
+
+  /* ---------- the module logic (runs each time the section is opened) ---------- */
+  function icanPWInit(){
+    var statusEl=document.getElementById('icanPW-status');
+    var ov=document.getElementById('icanPW-ov'),pop=document.getElementById('icanPW-pop');
+    var CATLBL={het:'Different sound',stress:'Stress shift',homo:'Different spelling',silent:'Silent letter',break:'Spelling trap'};
+    var CATBG={het:'#fdeccb',stress:'#fdeccb',homo:'#dcf0ee',silent:'#e8e1f6',break:'#f8dde2'};
+    var CATFG={het:'#b4760a',stress:'#b4760a',homo:'#0c7d75',silent:'#5f44a0',break:'#b44a5e'};
+
+    function pwSay(t,l){try{if(!('speechSynthesis'in window))return;window.speechSynthesis.cancel();var u=new SpeechSynthesisUtterance(t);u.lang=l||'en-GB';u.rate=0.9;if(typeof wcVoice==='function'){var v=wcVoice();if(v)u.voice=v;}window.speechSynthesis.speak(u);}catch(e){}}
+    window.icanPWStop=function(){try{window.speechSynthesis.cancel();}catch(e){}};
+    function closePop(){ov.classList.remove('open');}
+    ov.addEventListener('click',function(e){if(e.target===ov)closePop();});
+    document.addEventListener('keydown',function(e){if(e.key==='Escape')closePop();});
+
+    var hetData=[
+      ["read","“reed” (now) / “red” (past)",[["I read a book each night.","I reed a book each night.","reed — present"],["I read it last year.","I red it last year.","red — past"]]],
+      ["lead","“leed” (to guide) / “led” (the metal)",[["You lead, I follow.","You leed, I follow.","leed — to guide"],["Pipes made of lead.","Pipes made of led.","led — the metal"]]],
+      ["tear","“teer” (crying) / “tair” (to rip)",[["A tear ran down her cheek.","A tier ran down her cheek.","teer — crying"],["Do not tear the page.","Do not tare the page.","tair — to rip"]]],
+      ["wind","“wind” (breeze) / “wynd” (to turn)",[["The wind is cold today.","The wind is cold today.","wind — breeze"],["Wind up the clock.","Wined up the clock.","wynd — to turn"]]],
+      ["live","“lyv” (adjective) / “liv” (verb)",[["A live broadcast is on.","A live broadcast is on.","lyv — live TV"],["I live in Abu Dhabi.","I live in Abu Dhabi.","liv — to live"]]],
+      ["wound","“woond” (injury) / “wownd” (past of wind)",[["The wound is healing.","The wound is healing.","woond — injury"],["She wound the scarf.","She wownd the scarf.","wownd — turned"]]],
+      ["close","“klohz” (to shut) / “klohss” (near)",[["Please close the door.","Please close the door.","klohz — to shut"],["Stand close to me.","Stand cloce to me.","klohss — near"]]],
+      ["bow","“boh” (ribbon) / “bow” (to bend)",[["A bow in her hair.","A beau in her hair.","boh — ribbon / violin"],["The actors take a bow.","The actors take a bough.","bow — to bend"]]],
+      ["sow","“soh” (to plant) / “sow” (female pig)",[["Sow the seeds in spring.","Sew the seeds in spring.","soh — to plant"],["The sow fed her piglets.","The sow fed her piglets.","sow — female pig"]]],
+      ["row","“roh” (a line) / “row” (a quarrel)",[["A row of neat chairs.","A row of neat chairs.","roh — a line"],["They had a loud row.","They had a loud raow.","row — a quarrel"]]],
+      ["dove","“duv” (the bird) / “dohv” (dived)",[["A white dove flew by.","A white dove flew by.","duv — the bird"],["He dove into the sea.","He doav into the sea.","dohv — dived"]]],
+      ["does","“duz” (verb) / “dohz” (female deer)",[["She does her homework.","She does her homework.","duz — verb"],["Two does grazed nearby.","Two doze grazed nearby.","dohz — female deer"]]],
+      ["minute","“MIN-it” (time) / “my-NEWT” (tiny)",[["Wait just a minute.","Wait just a minute.","MIN-it — time"],["A minute speck of dust.","A my-newt speck of dust.","my-NEWT — tiny"]]],
+      ["use","“yooss” (noun) / “yooz” (verb)",[["What is the use of it?","What is the yoose of it?","yooss — noun"],["I use a pen to write.","I use a pen to write.","yooz — verb"]]],
+      ["excuse","“ik-SKYOOSS” (noun) / “ik-SKYOOZ” (verb)",[["That is a weak excuse.","That is a weak excuse.","ik-SKYOOSS — noun"],["Please excuse my delay.","Please excuse my delay.","ik-SKYOOZ — verb"]]]
+    ];
+    var stressData=[
+      ["record","REcord (noun) / reCORD (verb)",[["Keep a record of marks.","Keep a record of marks.","REcord — noun"],["Let us record the song.","Let us record the song.","reCORD — verb"]]],
+      ["rebel","REbel (noun) / reBEL (verb)",[["He is a young rebel.","He is a young rebel.","REbel — noun"],["They rebel against rules.","They rebel against rules.","reBEL — verb"]]],
+      ["present","PREsent (gift) / preSENT (to give)",[["A birthday present.","A birthday present.","PREsent — noun"],["I present my project.","I present my project.","preSENT — verb"]]],
+      ["content","CONtent (inside) / conTENT (satisfied)",[["The content of the book.","The content of the book.","CONtent — noun"],["I feel content here.","I feel content here.","conTENT — adjective"]]],
+      ["desert","DEsert (sand) / deSERT (abandon)",[["The hot desert sand.","The hot desert sand.","DEsert — noun"],["Do not desert your post.","Do not dessert your post.","deSERT — sounds like dessert!"]]],
+      ["object","OBject (a thing) / obJECT (to protest)",[["A strange object appeared.","A strange object appeared.","OBject — noun"],["I object to that.","I object to that.","obJECT — verb"]]],
+      ["produce","PROduce (goods) / proDUCE (to make)",[["Fresh produce for sale.","Fresh produce for sale.","PROduce — noun"],["Factories produce cars.","Factories produce cars.","proDUCE — verb"]]],
+      ["permit","PERmit (a pass) / perMIT (to allow)",[["Show your parking permit.","Show your parking permit.","PERmit — noun"],["We do not permit that.","We do not permit that.","perMIT — verb"]]],
+      ["subject","SUBject (topic) / subJECT (put under)",[["My best subject is English.","My best subject is English.","SUBject — noun"],["They subject us to tests.","They subject us to tests.","subJECT — verb"]]],
+      ["protest","PROtest (a rally) / proTEST (to object)",[["A peaceful protest marched.","A peaceful protest marched.","PROtest — noun"],["We protest the new rule.","We protest the new rule.","proTEST — verb"]]],
+      ["suspect","SUSpect (a person) / susPECT (to doubt)",[["Police held the suspect.","Police held the suspect.","SUSpect — noun"],["I suspect he is late.","I suspect he is late.","susPECT — verb"]]],
+      ["perfect","PERfect (flawless) / perFECT (to improve)",[["A perfect score today.","A perfect score today.","PERfect — adjective"],["She works to perfect it.","She works to perfect it.","perFECT — verb"]]],
+      ["export","EXport (goods out) / exPORT (to send)",[["Oil is our main export.","Oil is our main export.","EXport — noun"],["We export dates abroad.","We export dates abroad.","exPORT — verb"]]],
+      ["import","IMport (goods in) / imPORT (to bring)",[["A costly import arrived.","A costly import arrived.","IMport — noun"],["They import rice each year.","They import rice each year.","imPORT — verb"]]],
+      ["increase","INcrease (a rise) / inCREASE (to grow)",[["A sharp increase in heat.","A sharp increase in heat.","INcrease — noun"],["Prices increase each year.","Prices increase each year.","inCREASE — verb"]]],
+      ["conflict","CONflict (a clash) / conFLICT (to clash)",[["A long conflict ended.","A long conflict ended.","CONflict — noun"],["The dates conflict badly.","The dates conflict badly.","conFLICT — verb"]]],
+      ["insult","INsult (rude remark) / inSULT (to offend)",[["That was a cruel insult.","That was a cruel insult.","INsult — noun"],["Do not insult the guest.","Do not insult the guest.","inSULT — verb"]]],
+      ["address","ADdress (location) / adDRESS (to speak to)",[["Write your home address.","Write your home address.","ADdress — noun"],["I will address the class.","I will address the class.","adDRESS — verb"]]]
+    ];
+    var homoData=[
+      [["there","The book is over there."],["their","Their house is blue."],["they're","They're coming soon."]],
+      [["to","I walk to school."],["too","I want some too."],["two","I have two pens."]],
+      [["write","Please write your name."],["right","Turn right here."],["rite","A sacred rite began."]],
+      [["sea","We swam in the sea."],["see","I can see the moon."]],
+      [["air","Fresh air to breathe."],["heir","The king's young heir."],["ere","We left ere dawn."]],
+      [["flour","Add flour to the dough."],["flower","A red flower bloomed."]],
+      [["knight","The brave knight rode on."],["night","We sleep at night."]],
+      [["pair","A pair of shoes."],["pare","Pare the apple skin."],["pear","I ate a juicy pear."]],
+      [["bare","His feet were bare."],["bear","A brown bear fished."]],
+      [["plane","The plane took off."],["plain","A flat open plain."]],
+      [["peace","We all want peace."],["piece","A piece of cake."]],
+      [["buy","I will buy bread."],["by","Sit by me."],["bye","Wave and say bye."]],
+      [["cell","A tiny prison cell."],["sell","They sell fresh fruit."]],
+      [["whole","I ate the whole pie."],["hole","A hole in the sock."]],
+      [["steal","You must not steal."],["steel","Bars of hard steel."]],
+      [["heal","Wounds slowly heal."],["heel","My shoe heel broke."]],
+      [["meat","We cooked the meat."],["meet","Let us meet at noon."]],
+      [["weak","I feel weak today."],["week","See you next week."]],
+      [["sun","The sun is bright."],["son","Her son is tall."]],
+      [["flea","A flea bit the dog."],["flee","They flee the storm."]],
+      [["deer","A deer crossed the road."],["dear","Oh dear, I am late!"]],
+      [["hare","A fast brown hare."],["hair","Comb your hair."]],
+      [["mail","The mail arrived today."],["male","A male lion roared."]],
+      [["waste","Do not waste food."],["waist","A belt round the waist."]],
+      [["blew","The wind blew hard."],["blue","A clear blue sky."]],
+      [["road","A long winding road."],["rode","She rode the bus."]],
+      [["sight","What a lovely sight."],["site","A building site."],["cite","Cite your sources."]],
+      [["principal","The school principal spoke."],["principle","A strong moral principle."]],
+      [["stationery","Pens and stationery (lettER)."],["stationary","The car stayed stationary."]],
+      [["hear","I hear music."],["here","Come over here."]],
+      [["knew","I knew the answer."],["new","A shiny new bike."]],
+      [["know","I know the way."],["no","No, thank you."]],
+      [["wait","Please wait here."],["weight","The weight is heavy."]],
+      [["our","This is our class."],["hour","Wait one hour."]],
+      [["bread","Fresh warm bread."],["bred","The dog was well bred."]],
+      [["cent","Not worth one cent."],["scent","A sweet scent."],["sent","I sent a letter."]],
+      [["rain","The rain fell hard."],["reign","The queen's long reign."],["rein","Pull the horse's rein."]],
+      [["vain","He is very vain."],["vane","The weather vane spun."],["vein","Blood flows in a vein."]],
+      [["tail","The cat's tail twitched."],["tale","A bedtime tale."]],
+      [["sail","The white boat sail."],["sale","A big summer sale."]],
+      [["so","I was so tired."],["sew","Sew the button on."],["sow","Sow the seeds."]],
+      [["board","A wooden board."],["bored","The bored child yawned."]],
+      [["wood","A pile of wood."],["would","I would help you."]],
+      [["which","Which one is yours?"],["witch","A witch in the tale."]],
+      [["weather","Sunny weather today."],["whether","I wonder whether to go."]]
+    ];
+    var silentList=[
+      ["comb","silent b — “kohm”"],["lamb","silent b — “lam”"],["thumb","silent b — “thum”"],["debt","silent b — “det”"],["doubt","silent b — “dowt”"],
+      ["knee","silent k — “nee”"],["knife","silent k — “nyf”"],["knock","silent k — “nok”"],["knot","silent k — “not”"],["gnome","silent g — “nohm”"],["gnaw","silent g — “naw”"],
+      ["wren","silent w — “ren”"],["wrist","silent w — “rist”"],["wrong","silent w — “rong”"],["sword","silent w — “sord”"],["answer","silent w — “an-ser”"],
+      ["honest","silent h — “on-est”"],["hour","silent h — “owr”"],["heir","silent h — “air”"],["honour","silent h — “on-er”"],
+      ["island","silent s — “eye-land”"],["aisle","silent s — “eye-l”"],["colonel","sounds like “kernel”"],["yacht","silent ch — “yot”"],
+      ["womb","silent b — “woom”"],["tomb","silent b — “toom”"],["climb","silent b — “klym”"],["crumb","silent b — “krum”"],["numb","silent b — “num”"],["limb","silent b — “lim”"],["plumber","silent b — “plum-er”"],
+      ["sign","silent g — “syn”"],["design","silent g — “de-zyn”"],["foreign","silent g — “for-in”"],["reign","silent g — “rayn”"],
+      ["calm","silent l — “kahm”"],["palm","silent l — “pahm”"],["half","silent l — “haf”"],["talk","silent l — “tawk”"],["walk","silent l — “wawk”"],["folk","silent l — “fohk”"],["yolk","silent l — “yohk”"],["could","silent l — “kood”"],["should","silent l — “shood”"],["would","silent l — “wood”"],
+      ["castle","silent t — “kass-l”"],["listen","silent t — “liss-n”"],["fasten","silent t — “fass-n”"],["whistle","silent t — “wiss-l”"],["thistle","silent t — “thiss-l”"],["gristle","silent t — “griss-l”"],["often","silent t — “of-en”"],["soften","silent t — “sof-en”"],
+      ["autumn","silent n — “aw-tum”"],["column","silent n — “kol-um”"],["solemn","silent n — “sol-em”"],["hymn","silent n — “him”"],
+      ["receipt","silent p — “re-seet”"],["subtle","silent b — “sut-l”"],["muscle","silent c — “muss-l”"],["scissors","silent c — “siz-ers”"],["rhythm","silent h — “rith-m”"],["ghost","silent h — “gohst”"]
+    ];
+    var breakList=[
+      ["cough","“koff”"],["bough","rhymes with “now”"],["dough","rhymes with “go”"],["through","“throo”"],["thorough","“thuh-ruh”"],["thought","“thawt”"],["drought","“drowt”"],["borough","“buh-ruh”"],["hiccough","“hic-up”"],
+      ["plough","“plow”"],["enough","“e-nuff”"],["trough","“troff”"],["rough","“ruff”"],["fought","“fawt”"],["brought","“brawt”"],["ought","“awt”"],["sought","“sawt”"],["caught","“kawt”"],["taught","“tawt”"],["daughter","“daw-ter”"],["laughter","“laf-ter”"],
+      ["heard","“herd”"],["beard","“beerd”"],["bird","“burd”"],["dead","“ded”"],["bead","“beed”"],["deed","“deed”"],["great","“grayt”"],["threat","“thret”"],["suite","“sweet”"],["straight","“strayt”"],["word","“werd”"],["ward","“wawrd”"],
+      ["moth","“moth” (o as in on)"],["mother","“muther” (o as in up)"],["both","“bohth”"],["brother","“bruther”"],["dose","“dohss”"],["rose","“rohz”"],["lose","“looz”"],["goose","“gooss”"],["choose","“chooz”"],["cork","“kork”"],["work","“werk”"],
+      ["food","long oo — “food”"],["good","short oo — “good”"],["blood","“blud”"],["flood","“flud”"],["brood","“brood”"],["steak","“stayk”"],["break","“brayk”"],["speak","“speek”"],
+      ["one","“wun”"],["gone","“gon”"],["done","“dun”"],["move","“moov”"],["prove","“proov”"],["love","“luv”"],["shove","“shuv”"],
+      ["pint","“pynt”"],["mint","“mint”"],["height","“hyt”"],["eight","“ayt”"],["freight","“frayt”"],["bomb","“bom”"],
+      ["women","“wim-in”"],["woman","“wum-un”"],["busy","“biz-ee”"],["bury","“ber-ee”"],
+      ["four","“for”"],["tour","“toor”"],["sour","“sowr”"],["pour","“por”"],["gross","“grohss”"],["dross","“dross”"],["worm","“werm”"],["warm","“wawrm”"],["worse","“wers”"],["world","“werld”"]
+    ];
+
+    var stanzas=[
+      {l:["I take it you already know","Of tough and bough and cough and dough?","Others may stumble, but not you,","On hiccough, thorough, laugh and through.","Well done! And now you wish, perhaps,","To learn of less familiar traps?","Beware of heard, a dreadful word,","That looks like beard and sounds like bird.","And dead — it's said like bed not bead —","For goodness' sake don't call it deed!","Watch out for meat and great and threat","(They rhyme with suite and straight and debt)."]},
+      {l:["A moth is not the moth in mother,","Nor both in bother, broth in brother.","And here is not a match for there,","Nor dear and fear for bear and pear.","And then there's dose and rose and lose —","Just look them up — and goose and choose,","And cork and work and card and ward,","And font and front and word and sword,","And do and go and thwart and cart —","Come, come, I've hardly made a start!"]},
+      {l:["Consider cough and bough and dough,","Then thought and through and thorough — oh!","A drought, a borough, hiccough too:","One cluster, yet no common clue."]},
+      {l:["The b in comb and lamb and thumb,","In debt and doubt, stays wholly mum;","The k in knee, the g in gnome —","Where honest, hour leave h at home."]},
+      {l:["An island hides its silent s;","An aisle's an isle — who'd ever guess?","A colonel marches as a kernel;","A yacht's a yot — the chaos, eternal."]},
+      {l:["I read today what once I read;","I lead with lead as dull as lead;","A tear may tear; the wind will wind —","Two sounds from one, and both aligned."]},
+      {l:["The live wires hum with live-stream sound;","A wound will wound us, round and round;","I'll close the door, then stand up close —","One spelling, two: the language knows."]},
+      {l:["The sow went out to sow her field;","The bow must bow before it's steeled;","A row can spark a shouting row;","A dove once dove to earth below."]},
+      {l:["A REcord helps me reCORD my voice;","A REBel will reBEL by choice;","I PREsent you a bright preSENT,","And CONtent, pleased, with such conTENT."]},
+      {l:["The DEsert tempts the men to deSERT;","We OBject when an OBject's hurt;","The farm will PROduce ripe proDUCE —","A PERmit, though, won't perMIT abuse."]},
+      {l:["They're sure that their new shoes are there;","Two walked to town, and too, the pair;","You write it right by sacred rite,","And watch the sea come into sight."]},
+      {l:["The flour sifts from flower's crown;","A knight rides through the night to town;","A pair will pare a juicy pear,","While bare feet flee a hungry bear."]},
+      {l:["A plane descends upon the plain;","A piece of peace is hard to gain;","You'll buy your bread nearby, and bye —","The hours, like the birds, fly by."]},
+      {l:["They sell a cell with walls of steel;","A whole new hole begins to heal;","You steal the steel, you heal the heel,","And seal the honest deal you feel."]},
+      {l:["We meet at noon to eat our meat;","A weak man's week feels incomplete;","The rising sun shines on the son,","Till flea and flee as one are gone."]},
+      {l:["Oh dear, the deer has cleared the gate;","A hare with flowing hair runs straight;","The mail will greet the smiling male;","No waste of waist, no fairy tale."]},
+      {l:["The wind that blew was cold and blue;","We rode the road the long way through;","A sight was flagged upon the site,","They cite the sight to prove it right."]},
+      {l:["The principal's your pal, they say;","A principle won't bend or sway;","Your stationery — note the e —","Stays stationary, wait and see."]},
+      {l:["Why does good food not feed the blood?","Why flood and brood forget their mud?","A steak will break but never speak,","While bleak and weak stay mild and meek."]},
+      {l:["Now one is won, and gone stays gone;","And done is dun when day is done;","A dove will love and shove and move —","Yet move and prove won't share love's groove."]},
+      {l:["A pint won't rhyme with mint or lint;","Proud height ignores its cousin's print;","For eight and weight and freight are kin,","Yet height just grins and reels them in."]},
+      {l:["A comb, a bomb, a tomb, a womb —","Four look-alikes in spelling's room,","Yet each one sounds a separate way,","To lead the eager tongue astray."]},
+      {l:["The plural women sounds wimmin;","One woman keeps her woo within;","And busy's bizzy, bury's berry —","Yet still we spell, and still stay merry."]},
+      {l:["The plough cuts through the heavy ground;","Enough of rough — it will astound;","A trough, a cough, a dough, a through:","Six sounds from one, and all are true."]},
+      {l:["We fought and brought and ought and sought;","We thought we caught the words we taught;","Yet daughter laughs where laughter fell —","One augh, two sounds, and who can tell?"]},
+      {l:["A minute passes — how minute!","I use the use I can't dispute;","Excuse the poor excuse I use —","One letter s, two sounds to choose."]},
+      {l:["The SUBject makes the students subJECT;","We proTEST at a PROtest, correct?","A SUSpect we may well susPECT;","A PERfect plan we must perFECT."]},
+      {l:["We EXport goods we then exPORT;","The IMport we IMport to port;","An INcrease starts to inCREASE fast;","A CONflict will conFLICT at last."]},
+      {l:["I hear you here, so come and stay;","I knew the new boy ran away;","You know there's no clear path or gate —","We wait; the weight is on the plate."]},
+      {l:["Our hour of power starts at eight;","The bread was bred to rise, then wait;","A cent, a scent, a note I sent —","Three little words, and all were meant."]},
+      {l:["The rain will reign; pull back the rein;","In vain the vane spins near the vein;","A plain-faced plane flew o'er the plain —","Say each the same, then spell again."]},
+      {l:["The dog's long tail inspired a tale;","We set the sail, then held a sale;","And so I sew what farmers sow —","Same sound, three spellings in a row."]},
+      {l:["The bored boy sawed the wooden board;","I would chop wood if not so floored;","Now which old witch has lost her way?","Does weather tell us whether? Say!"]},
+      {l:["The knife, the knock, the knee, the knot —","Their silent k is clean forgot;","The wrist, the wrong, the write, the wren —","Their w won't come back again."]},
+      {l:["The calm palm sways; the half-moon glows;","We talk and walk where no wind blows;","The folk may yolk an egg, then balk —","Their l stays mute through every talk."]},
+      {l:["We could, we should, we would — but no,","Their l is hushed where soft winds blow;","A sign, design, a foreign reign —","The g sits still and won't complain."]},
+      {l:["The castle's t will not be heard;","We listen, fasten — not a word;","A whistle, thistle, gristle, see?","Their silent t has set them free."]},
+      {l:["We climb and grab a crumb, so numb;","The limb grows dumb; the plumber's plumb;","In autumn columns, solemn hymn —","The n or b grows faint and dim."]},
+      {l:["We often soften what we say;","The h in heir has slipped away;","An honest hour, an honour true —","The letter hides, though still in view."]},
+      {l:["Now four won't rhyme with tour or sour;","We pour for hours in a cold shower;","Compare, repair, beware the pair —","A bear will bear a wooden chair."]},
+      {l:["A gross of dross is hard to sell;","The worm turns warm; the worse befell;","A sword, a word, a world of woe —","The w and the o won't go."]},
+      {l:["A dreadful language? Man alive! —","Yet some of us survive past five,","And come to love its creaks and cracks,","Its silent letters, hidden tracks.","So read it, speak it, spell it true,","This sea of sounds that splits in two —","I've filled my page and barely start:","The rest, dear speller, learn by heart."]}
+    ];
+
+    function nk(w){return w.toLowerCase().replace(/[^a-z']/g,'');}
+    var LOOKUP={},HET={},HOMO={};
+    function addLook(w,cat,hint){var k=nk(w);if(k&&!LOOKUP[k])LOOKUP[k]={cat:cat,hint:hint};}
+    function regHet(r,cat){addLook(r[0],cat,r[1]);HET[nk(r[0])]={word:r[0],alts:r[2].map(function(a){return{disp:a[0],speak:a[1],tag:a[2]};})};}
+    hetData.forEach(function(r){regHet(r,'het');});
+    stressData.forEach(function(r){regHet(r,'stress');});
+    homoData.forEach(function(set){var alts=set.map(function(a){return{word:a[0],say:a[1]};});set.forEach(function(a){var k=nk(a[0]);addLook(a[0],'homo','homophone — '+set.map(function(x){return x[0];}).join(' / '));if(!HOMO[k])HOMO[k]={alts:alts};});});
+    silentList.forEach(function(r){addLook(r[0],'silent',r[1]);});
+    breakList.forEach(function(r){addLook(r[0],'break',r[1]);});
+
+    var seen={};
+    function lookupKey(raw){var n=nk(raw);var t=[n,n.replace(/'/g,''),n.replace(/'s$/,''),n.replace(/'.*$/,'')];if(n.length>3&&n.charAt(n.length-1)==='s')t.push(n.slice(0,-1));for(var i=0;i<t.length;i++){if(LOOKUP[t[i]])return t[i];}return null;}
+    function renderLine(line){
+      return line.replace(/([A-Za-z][A-Za-z']*)/g,function(m){
+        var k=lookupKey(m);if(!k)return m;if(seen[k])return m;seen[k]=1;
+        var cat=LOOKUP[k].cat,badge='';
+        if(cat==='het'||cat==='stress')badge='<button class="pw-badge het" data-reveal="het" data-k="'+k+'" title="different sound">↔</button>';
+        else if(cat==='homo')badge='<button class="pw-badge homo" data-reveal="homo" data-k="'+k+'" title="different spelling">≈</button>';
+        return '<span class="pw-w '+cat+'" data-k="'+k+'">'+m+'</span>'+badge;
+      });
+    }
+    var poemHost=document.getElementById('icanPW-poem'),allLines=[],lineRows=[];
+    /* the flying bee — hovers in the left gutter and flies to the active verse */
+    var flyBee=null,_hereRow=null;
+    function flyBeeTo(row,scroll){ if(!flyBee||!row) return;
+      if(_hereRow)_hereRow.classList.remove('pw-here'); row.classList.add('pw-here'); _hereRow=row;
+      var y=row.offsetTop+row.offsetHeight/2-13; flyBee.style.top=y+'px';
+      flyBee.classList.add('zip'); clearTimeout(flyBee._z); flyBee._z=setTimeout(function(){ flyBee.classList.remove('zip'); },680);
+      if(scroll){ try{ row.scrollIntoView({behavior:'smooth',block:'center'}); }catch(e){} } }
+    stanzas.forEach(function(st){
+      var g=document.createElement('div');g.className='pw-stz';
+      st.l.forEach(function(ln){
+        var i=allLines.length;allLines.push(ln.replace(/[—]/g,','));
+        var row=document.createElement('div');row.className='pw-line';lineRows.push(row);
+        var num=document.createElement('div');num.className='pw-ln';num.textContent=(i+1);
+        var tx=document.createElement('div');tx.className='pw-tx';tx.innerHTML=renderLine(ln);
+        var say=document.createElement('button');say.className='pw-say';say.type='button';say.textContent='🔊';
+        say.addEventListener('click',function(){flyBeeTo(row);pwSay(allLines[i]);statusEl.innerHTML='▶ Reading line <b>'+(i+1)+'</b>';});
+        row.appendChild(num);row.appendChild(tx);row.appendChild(say);g.appendChild(row);
+      });
+      poemHost.appendChild(g);
+    });
+    flyBee=document.createElement('div');flyBee.className='pw-flybee';flyBee.textContent='🐝';poemHost.appendChild(flyBee);
+    setTimeout(function(){ if(lineRows[0]) flyBeeTo(lineRows[0]); },80);
+
+    function reveal(type,k){
+      var html='<button class="pw-x" type="button" onclick="document.getElementById(\'icanPW-ov\').classList.remove(\'open\')">✕</button>';
+      if(type==='het'){
+        var e=HET[k];
+        html+='<h4>'+e.word+'</h4><div class="sub">Same spelling · two sounds — tap ▶ to hear each</div>';
+        e.alts.forEach(function(a,idx){html+='<div class="pw-alt"><div class="tg">'+a.tag+'</div><div class="sen">'+a.disp+'</div><button class="play" type="button" data-s="'+idx+'">▶ Hear it</button></div>';});
+        pop.innerHTML=html;
+        pop.querySelectorAll('.play').forEach(function(b){b.addEventListener('click',function(){pwSay(e.alts[+b.getAttribute('data-s')].speak);});});
+      }else{
+        var s=HOMO[k];
+        html+='<h4>one sound, '+s.alts.length+' spellings</h4><div class="sub">spelled: <b>'+s.alts.map(function(a){return a.word;}).join(' / ')+'</b> — tap ▶ to hear each</div>';
+        s.alts.forEach(function(a,idx){html+='<div class="pw-alt o"><div class="tg">'+a.word+'</div><div class="sen">'+a.say+'</div><button class="play" type="button" data-s="'+idx+'">▶ Hear it</button></div>';});
+        pop.innerHTML=html;
+        pop.querySelectorAll('.play').forEach(function(b){b.addEventListener('click',function(){pwSay(s.alts[+b.getAttribute('data-s')].say);});});
+      }
+      ov.classList.add('open');
+    }
+    poemHost.addEventListener('click',function(e){
+      var _r=e.target.closest('.pw-line');if(_r)flyBeeTo(_r);
+      var bd=e.target.closest('.pw-badge');if(bd){reveal(bd.getAttribute('data-reveal'),bd.getAttribute('data-k'));return;}
+      var w=e.target.closest('.pw-w');if(!w)return;
+      var k=w.getAttribute('data-k'),cat=LOOKUP[k].cat;
+      if(cat==='het'||cat==='stress'){reveal('het',k);}
+      else if(cat==='homo'){reveal('homo',k);}
+      else{statusEl.innerHTML='<span class="pw-tag" style="background:'+CATBG[cat]+';color:'+CATFG[cat]+'">'+CATLBL[cat]+'</span><b>'+w.textContent+'</b> — '+LOOKUP[k].hint;pwSay(w.textContent);}
+    });
+
+    window.icanPWReadAll=function(){try{window.speechSynthesis.cancel();var v=(typeof wcVoice==='function')?wcVoice():null;allLines.forEach(function(ln,i){var u=new SpeechSynthesisUtterance(ln);u.lang='en-GB';u.rate=0.9;if(v)u.voice=v;u.onstart=function(){flyBeeTo(lineRows[i],true);statusEl.innerHTML='▶ Reading line <b>'+(i+1)+'</b>';};window.speechSynthesis.speak(u);});}catch(e){}};
+
+    function buildCards(data,hostId){var host=document.getElementById(hostId);data.forEach(function(r){var c=document.createElement('div');c.className='card';var h=document.createElement('div');h.className='hw';h.textContent=r[0];c.appendChild(h);var hh=document.createElement('div');hh.className='hh';hh.textContent=r[1];c.appendChild(hh);var pair=document.createElement('div');pair.className='pair';r[2].forEach(function(s){var b=document.createElement('button');b.type='button';b.className='pw-mini';b.textContent=s[2];b.addEventListener('click',function(){statusEl.innerHTML='<b>'+r[0]+'</b> — '+s[0];pwSay(s[1]);});pair.appendChild(b);});c.appendChild(pair);host.appendChild(c);});}
+    buildCards(hetData,'icanPW-het');
+    buildCards(stressData,'icanPW-stress');
+    var homoHost=document.getElementById('icanPW-homo');
+    homoData.forEach(function(set){var box=document.createElement('span');box.className='pw-set';var lab=document.createElement('b');lab.textContent='🔊';box.appendChild(lab);set.forEach(function(a){var b=document.createElement('button');b.type='button';b.textContent=a[0];b.addEventListener('click',function(){statusEl.innerHTML='Spell it: <b>'+a[0]+'</b> — '+a[1];pwSay(a[1]);});box.appendChild(b);});homoHost.appendChild(box);});
+    function buildChips(list,hostId){var host=document.getElementById(hostId);list.forEach(function(r){var b=document.createElement('button');b.type='button';b.className='pw-chip';b.textContent=r[0];b.addEventListener('click',function(){statusEl.innerHTML='Spell it: <b>'+r[0]+'</b> — '+r[1];pwSay(r[0]);});host.appendChild(b);});}
+    buildChips(silentList,'icanPW-silent');
+    buildChips(breakList,'icanPW-break');
+
+    /* ================= tabs: Explore vs Spelling Contest ================= */
+    var vExplore=document.getElementById('icanPW-explore'), vContest=document.getElementById('icanPW-contest');
+    var tabs=document.querySelectorAll('#icanPW .pw-tab');
+    tabs.forEach(function(tb){ tb.addEventListener('click',function(){
+      tabs.forEach(function(x){x.classList.remove('on');}); tb.classList.add('on');
+      try{window.speechSynthesis.cancel();}catch(e){}
+      if(tb.getAttribute('data-view')==='contest'){ vExplore.style.display='none'; vContest.style.display=''; if(!ctStarted) ctStart(); }
+      else { vContest.style.display='none'; vExplore.style.display=''; }
+    }); });
+
+    /* ================= Spelling Contest — short rounds (10 verses each) ================= */
+    var CT_SIZE=10, CT_N=allLines.length, CT_ROUNDS=Math.ceil(CT_N/CT_SIZE);
+    var ctResults=[];                 /* global per-verse: 'ok' | 'no' | undefined */
+    var ctRound=0, ctLocal=0, ctRScore=0, ctLocked=false, ctStarted=false, ctShowAll=false;
+    function rStart(r){ return r*CT_SIZE; }
+    function rLen(r){ return Math.min(CT_SIZE, CT_N - r*CT_SIZE); }
+    function gIdx(){ return rStart(ctRound)+ctLocal; }
+    function ctNorm(s){ return String(s||'').toLowerCase().replace(/[‘’]/g,"'").replace(/[^a-z0-9' ]+/g,' ').replace(/\s+/g,' ').trim(); }
+    function ctSpeak(rate){ try{ if(!('speechSynthesis'in window))return; window.speechSynthesis.cancel(); var u=new SpeechSynthesisUtterance(allLines[gIdx()]); u.lang='en-GB'; u.rate=rate||0.9; if(typeof wcVoice==='function'){var v=wcVoice();if(v)u.voice=v;} window.speechSynthesis.speak(u); }catch(e){} }
+    function ctItem(i,showAllMode){ var d=document.createElement('div'), res=ctResults[i];
+      d.className='pw-ct-item '+(res?res:(showAllMode?'todo':''));
+      var n=document.createElement('span'); n.className='n'; n.textContent=(i+1);
+      var vs=document.createElement('span'); vs.className='vs'; vs.textContent=allLines[i];
+      var mk=document.createElement('span'); mk.className='mk'; mk.textContent=res==='ok'?'✓':(res==='no'?'✗':'');
+      d.appendChild(n); d.appendChild(vs); d.appendChild(mk); return d; }
+    function renderCtList(){ var list=document.getElementById('icanPW-ctlist'); if(!list) return; list.innerHTML='';
+      if(ctShowAll){ var ra=rStart(ctRound), rb=ra+rLen(ctRound); for(var j=ra;j<rb;j++) list.appendChild(ctItem(j,true)); return; }
+      var a=rStart(ctRound), b=a+rLen(ctRound), any=false;
+      for(var i=a;i<b;i++){ if(ctResults[i]){ list.appendChild(ctItem(i,false)); any=true; } }
+      if(!any){ var e=document.createElement('div'); e.className='pw-ct-empty'; e.textContent='Spell a verse and submit — each correct verse of this round appears here.'; list.appendChild(e); } }
+    function roundScore(r){ var a=rStart(r), b=a+rLen(r), s=0; for(var i=a;i<b;i++) if(ctResults[i]==='ok') s++; return s; }
+    function roundDone(r){ var a=rStart(r), b=a+rLen(r); for(var i=a;i<b;i++) if(!ctResults[i]) return false; return true; }
+    function renderPicker(){ var g=document.getElementById('icanPW-ctroundgrid'); if(!g) return; g.innerHTML='';
+      for(var r=0;r<CT_ROUNDS;r++){ (function(r){ var a=rStart(r)+1, b=rStart(r)+rLen(r), done=roundDone(r);
+        var btn=document.createElement('button'); btn.type='button'; btn.className='pw-ct-rbtn'+(done?' done':'');
+        var t=document.createElement('div'); t.textContent='Round '+(r+1);
+        var g2=document.createElement('div'); g2.className='rg'; g2.textContent='verses '+a+'–'+b;
+        var s=document.createElement('div'); s.className='rs'; s.textContent=done?('✓ '+roundScore(r)+' / '+rLen(r)):'';
+        btn.appendChild(t); btn.appendChild(g2); btn.appendChild(s);
+        btn.addEventListener('click',function(){ ctStartRound(r); });
+        g.appendChild(btn); })(r); } }
+    function showPicker(){ ctStarted=false; try{window.speechSynthesis.cancel();}catch(e){} renderPicker();
+      var p=document.getElementById('icanPW-ctpick'), pl=document.getElementById('icanPW-ctplay'); if(p)p.style.display=''; if(pl)pl.style.display='none'; }
+    function ctProg(){ var n=document.getElementById('icanPW-ctn'); if(n)n.textContent=Math.min(ctLocal+1,rLen(ctRound)); var sc=document.getElementById('icanPW-ctsc'); if(sc)sc.textContent=ctRScore; var tot=document.getElementById('icanPW-cttot'); if(tot)tot.textContent=rLen(ctRound); }
+    function ctStartRound(r){ ctRound=r; ctLocal=0; ctRScore=0; ctLocked=false; ctStarted=true; ctShowAll=false;
+      for(var ci=rStart(r);ci<rStart(r)+rLen(r);ci++) ctResults[ci]=undefined;   /* fresh attempt */
+      var p=document.getElementById('icanPW-ctpick'), pl=document.getElementById('icanPW-ctplay'); if(p)p.style.display='none'; if(pl)pl.style.display='';
+      var rn=document.getElementById('icanPW-ctrname'); if(rn)rn.textContent='Round '+(r+1);
+      var rt=document.getElementById('icanPW-ctrttl'); if(rt)rt.textContent='Round '+(r+1);
+      var al=document.getElementById('icanPW-ctall'); if(al)al.textContent='👁 Reveal this round';
+      var dn=document.getElementById('icanPW-ctdone'); if(dn){dn.style.display='none';dn.innerHTML='';}
+      var inp=document.getElementById('icanPW-ctin'); if(inp){inp.value='';inp.disabled=false;}
+      var sub=document.getElementById('icanPW-ctsub'); if(sub){sub.textContent='Spell it! →';sub.style.display='';}
+      var sk=document.getElementById('icanPW-ctskip'); if(sk)sk.style.display='';
+      var fb=document.getElementById('icanPW-ctfb'); if(fb){fb.textContent='';fb.className='pw-ct-fb';}
+      renderCtList(); ctProg(); setTimeout(function(){ ctSpeak(0.9); if(inp)inp.focus(); },160); }
+    function ctReveal(ok){ ctResults[gIdx()]=ok?'ok':'no'; if(ok)ctRScore++;
+      var fb=document.getElementById('icanPW-ctfb'); if(fb){ fb.className='pw-ct-fb '+(ok?'ok':'no'); fb.innerHTML=ok?'✔ Correct! +1 — the verse is shown on the right.':'✗ Not quite — the correct verse is shown on the right.'; }
+      var inp=document.getElementById('icanPW-ctin'); if(inp)inp.disabled=true;
+      ctLocked=true; var last=(ctLocal+1>=rLen(ctRound)); var sub=document.getElementById('icanPW-ctsub'); if(sub)sub.textContent=last?'See result 🏆':'Next verse →';
+      renderCtList(); ctProg(); var list=document.getElementById('icanPW-ctlist'); if(list&&!ctShowAll)list.scrollTop=list.scrollHeight; }
+    function ctNext(){ ctLocal++; if(ctLocal>=rLen(ctRound)){ ctRoundFinish(); return; } ctLocked=false;
+      var inp=document.getElementById('icanPW-ctin'); if(inp){inp.value='';inp.disabled=false;inp.focus();}
+      var sub=document.getElementById('icanPW-ctsub'); if(sub)sub.textContent='Spell it! →';
+      var fb=document.getElementById('icanPW-ctfb'); if(fb){fb.textContent='';fb.className='pw-ct-fb';}
+      ctProg(); setTimeout(function(){ ctSpeak(0.9); },140); }
+    function ctRoundFinish(){ ctLocked=true; try{window.speechSynthesis.cancel();}catch(e){}
+      var len=rLen(ctRound), pct=Math.round(ctRScore/len*100);
+      var fb=document.getElementById('icanPW-ctfb'); if(fb){fb.textContent='';fb.className='pw-ct-fb';}
+      var sub=document.getElementById('icanPW-ctsub'); if(sub)sub.style.display='none';
+      var sk=document.getElementById('icanPW-ctskip'); if(sk)sk.style.display='none';
+      var inp=document.getElementById('icanPW-ctin'); if(inp)inp.disabled=true;
+      var dn=document.getElementById('icanPW-ctdone'); if(dn){ dn.style.display='';
+        var medal=pct>=90?'🏆':pct>=70?'🌟':pct>=50?'👍':'💪';
+        dn.innerHTML='<h4>'+medal+' Round '+(ctRound+1)+' complete!</h4><div class="sc">Score <b>'+ctRScore+' / '+len+'</b> ('+pct+'%)</div>'
+          +'<div class="pw-ct-btns"><button type="button" class="pri" id="icanPW-ctretry">↻ Try this round</button>'
+          +(ctRound+1<CT_ROUNDS?'<button type="button" id="icanPW-ctnextr" style="background:var(--pw-teal)">Next round →</button>':'')
+          +'<button type="button" class="ghost" id="icanPW-ctchoose">← Choose round</button></div>';
+        var rt=document.getElementById('icanPW-ctretry'); if(rt)rt.addEventListener('click',function(){ ctStartRound(ctRound); });
+        var nx=document.getElementById('icanPW-ctnextr'); if(nx)nx.addEventListener('click',function(){ ctStartRound(ctRound+1); });
+        var ch=document.getElementById('icanPW-ctchoose'); if(ch)ch.addEventListener('click',showPicker); }
+    }
+    function ctSubmit(){ if(ctLocked){ ctNext(); return; }
+      var inp=document.getElementById('icanPW-ctin'); var typed=inp?inp.value:''; var want=allLines[gIdx()];
+      var ok=(ctNorm(typed)!=='' && ctNorm(typed)===ctNorm(want)); ctReveal(ok); }
+    function ctSkip(){ if(ctLocked){ ctNext(); return; } ctReveal(false); }
+    function ctStart(){ showPicker(); }   /* opening the contest tab lands on the round picker */
+    (function wireCt(){
+      var h=document.getElementById('icanPW-cthear'); if(h)h.addEventListener('click',function(){ ctSpeak(0.9); });
+      var r=document.getElementById('icanPW-ctrep'); if(r)r.addEventListener('click',function(){ ctSpeak(0.55); });
+      var s=document.getElementById('icanPW-ctsub'); if(s)s.addEventListener('click',ctSubmit);
+      var k=document.getElementById('icanPW-ctskip'); if(k)k.addEventListener('click',ctSkip);
+      var bk=document.getElementById('icanPW-ctback'); if(bk)bk.addEventListener('click',showPicker);
+      var inp=document.getElementById('icanPW-ctin'); if(inp)inp.addEventListener('keydown',function(e){ if(e.key==='Enter'){ e.preventDefault(); ctSubmit(); } });
+      var all=document.getElementById('icanPW-ctall'); if(all)all.addEventListener('click',function(){ ctShowAll=!ctShowAll; all.textContent=ctShowAll?'🙈 Show my progress':'👁 Reveal this round'; renderCtList(); });
+    })();
+    renderPicker();
+  }
+
+  /* ---------- open the section (its own screen with a back button) ---------- */
+  window.openSpellTwister=function(){
+    try{ var o=document.getElementById('wcOv'); if(o&&o.classList.contains('open')&&typeof closeWordClub==='function') closeWordClub(); }catch(e){}
+    app().innerHTML='<div class="wrap screen"><button class="back" onclick="go(\'spellType\')">← Word Club</button>'+PW+'</div>';
+    try{ icanPWInit(); }catch(e){}
+    try{ window.scrollTo(0,0); }catch(e){}
+  };
+  ROUTES.spellTwister=function(){ window.openSpellTwister(); };
+
+  /* ---------- add the Spell Twister card to the Word Club hub ---------- */
+  var _spellType=ROUTES.spellType;
+  ROUTES.spellType=function(){ _spellType.apply(this,arguments); try{
+    var wrap=document.querySelector('.wrap.screen'); if(!wrap) return;
+    var grid=wrap.querySelector('.grid'); if(!grid||document.getElementById('stCard')) return;
+    grid.classList.remove('c2'); grid.style.display='grid'; grid.style.gridTemplateColumns='repeat(auto-fit,minmax(230px,1fr))';
+    var b=document.createElement('button'); b.id='stCard'; b.type='button';
+    b.setAttribute('onclick',"go('spellTwister')");
+    b.style.cssText='text-align:left;background:#fff;border:2px solid #f3b7b0;border-radius:16px;padding:22px;cursor:pointer';
+    b.innerHTML='<div style="font-size:2rem">🌀</div>'
+      +'<h3 style="font-size:1.25rem;margin:6px 0 4px"><span style="color:#e23b2e">S</span>pell <span style="color:#e23b2e">T</span>wister</h3>'
+      +'<p style="margin:0;font-size:.88rem;color:var(--muted)">Tongue-twisting pronunciation — heteronyms, homophones, silent letters and spelling traps, all woven into one great poem. Tap any coloured word to hear its twins.</p>'
+      +'<span class="btn sm" style="margin-top:12px;display:inline-block;background:#e23b2e">Open Spell Twister →</span>';
+    /* place it right after Spell Quiz (before the Typing Tutor card) */
+    grid.insertBefore(b, grid.children[1]||null);
+  }catch(e){} };
 })();
 
 </script>
