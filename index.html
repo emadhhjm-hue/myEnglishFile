@@ -32598,6 +32598,9 @@ var HH_SETS={"intro":"Which set is “the largest” depends on accent and on ho
    wired to the app's routing and the Word Club speller voice. */
 (function(){
   if(typeof ROUTES==='undefined') return;
+  /* dimmer, more see-through panel for the Spell Twister screen */
+  if(!document.getElementById('stScreenCss')){ var ss=document.createElement('style'); ss.id='stScreenCss';
+    ss.textContent='.wrap.screen.st-screen{background:rgba(248,247,244,.80)!important}'; document.head.appendChild(ss); }
 
   /* ---------- the module markup (style + structure; script runs via icanPWInit) ---------- */
   var PW = `<div id="icanPW">
@@ -32605,7 +32608,8 @@ var HH_SETS={"intro":"Which set is “the largest” depends on accent and on ho
     #icanPW{--pw-ink:#2b2318;--pw-honey:#e0960f;--pw-honey-d:#b4760a;--pw-cream:#fbf6ec;--pw-card:#fff;--pw-line:#e7dcc6;
       --pw-teal:#0c7d75;--pw-violet:#5f44a0;--pw-rose:#b44a5e;
       font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--pw-ink);
-      max-width:880px;margin:0 auto;padding:4px 2px 44px;line-height:1.5;}
+      max-width:1060px;margin:0 auto;padding:4px 2px 44px;line-height:1.5;}
+    #icanPW #icanPW-explore{max-width:880px;margin:0 auto;}
     #icanPW *{box-sizing:border-box;}
     #icanPW .pw-head{text-align:center;margin-bottom:10px;}
     #icanPW .pw-bee{font-size:34px;line-height:1;}
@@ -32670,7 +32674,7 @@ var HH_SETS={"intro":"Which set is “the largest” depends on accent and on ho
     #icanPW .pw-tab:hover{background:#ecdfc2;}
     #icanPW .pw-tab.on{background:var(--pw-honey);color:#fff;}
     #icanPW .pw-ct-intro{text-align:center;color:#7a6a4e;font-size:.9rem;max-width:640px;margin:0 auto 14px;}
-    #icanPW .pw-ct-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start;}
+    #icanPW .pw-ct-grid{display:grid;grid-template-columns:1.5fr 1fr;gap:22px;align-items:start;}
     #icanPW .pw-ct-left{background:#fff;border:1px solid var(--pw-line);border-radius:14px;padding:16px 18px;box-shadow:0 4px 18px rgba(80,60,20,.06);}
     #icanPW .pw-ct-prog{font-size:.9rem;color:#6a5a3c;margin-bottom:12px;}
     #icanPW .pw-ct-prog b{color:var(--pw-honey-d);}
@@ -33070,7 +33074,7 @@ var HH_SETS={"intro":"Which set is “the largest” depends on accent and on ho
     /* ================= Spelling Contest — short rounds (10 verses each) ================= */
     var CT_SIZE=10, CT_N=allLines.length, CT_ROUNDS=Math.ceil(CT_N/CT_SIZE);
     var ctResults=[];                 /* global per-verse: 'ok' | 'no' | undefined */
-    var ctRound=0, ctLocal=0, ctRScore=0, ctLocked=false, ctStarted=false, ctShowAll=false;
+    var ctRound=0, ctLocal=0, ctRScore=0, ctLocked=false, ctStarted=false, ctShowAll=false, ctTyped=[];
     function rStart(r){ return r*CT_SIZE; }
     function rLen(r){ return Math.min(CT_SIZE, CT_N - r*CT_SIZE); }
     function gIdx(){ return rStart(ctRound)+ctLocal; }
@@ -33115,7 +33119,7 @@ var HH_SETS={"intro":"Which set is “the largest” depends on accent and on ho
       renderCtList(); ctProg(); setTimeout(function(){ ctSpeak(0.9); if(inp)inp.focus(); },160); }
     function ctReveal(ok){ ctResults[gIdx()]=ok?'ok':'no'; if(ok)ctRScore++;
       var fb=document.getElementById('icanPW-ctfb'); if(fb){ fb.className='pw-ct-fb '+(ok?'ok':'no'); fb.innerHTML=ok?'✔ Correct! +1 — the verse is shown on the right.':'✗ Not quite — the correct verse is shown on the right.'; }
-      var inp=document.getElementById('icanPW-ctin'); if(inp)inp.disabled=true;
+      var inp=document.getElementById('icanPW-ctin'); if(inp){ inp.disabled=false; try{inp.focus();}catch(e){} }   /* keep enabled so Enter advances */
       ctLocked=true; var last=(ctLocal+1>=rLen(ctRound)); var sub=document.getElementById('icanPW-ctsub'); if(sub)sub.textContent=last?'See result 🏆':'Next verse →';
       renderCtList(); ctProg(); var list=document.getElementById('icanPW-ctlist'); if(list&&!ctShowAll)list.scrollTop=list.scrollHeight; }
     function ctNext(){ ctLocal++; if(ctLocal>=rLen(ctRound)){ ctRoundFinish(); return; } ctLocked=false;
@@ -33124,24 +33128,34 @@ var HH_SETS={"intro":"Which set is “the largest” depends on accent and on ho
       var fb=document.getElementById('icanPW-ctfb'); if(fb){fb.textContent='';fb.className='pw-ct-fb';}
       ctProg(); setTimeout(function(){ ctSpeak(0.9); },140); }
     function ctRoundFinish(){ ctLocked=true; try{window.speechSynthesis.cancel();}catch(e){}
-      var len=rLen(ctRound), pct=Math.round(ctRScore/len*100);
+      var len=rLen(ctRound), pct=Math.round(ctRScore/len*100), a0=rStart(ctRound);
       var fb=document.getElementById('icanPW-ctfb'); if(fb){fb.textContent='';fb.className='pw-ct-fb';}
       var sub=document.getElementById('icanPW-ctsub'); if(sub)sub.style.display='none';
       var sk=document.getElementById('icanPW-ctskip'); if(sk)sk.style.display='none';
       var inp=document.getElementById('icanPW-ctin'); if(inp)inp.disabled=true;
+      /* award a certificate (saved to the Word Club certificate bank, like every other spelling round) */
+      var cert=null;
+      try{ if(typeof wcSaveCert==='function'){ var good=[], miss=[];
+          for(var ci=a0;ci<a0+len;ci++){ if(ctResults[ci]==='ok') good.push({w:allLines[ci],a:1}); else miss.push({w:allLines[ci],typed:(ctTyped[ci]||'')}); }
+          cert={id:Date.now(),track:'Spell Twister · The Great Pronunciation Poem',lab:'Pronunciation poem dictation',type:'s',level:'verses '+(a0+1)+'–'+(a0+len),round:ctRound+1,pct:pct,pts:ctRScore,good:good,miss:miss,date:new Date().toLocaleDateString('en-GB',{day:'numeric',month:'long',year:'numeric'}),name:(typeof wcName==='function'?wcName():'Student')};
+          wcSaveCert(cert); } }catch(e){ cert=null; }
+      try{ if(typeof saveResult==='function' && typeof SESSION!=='undefined' && SESSION && SESSION.role==='student'){
+          saveResult({date:Date.now(),name:SESSION.name,class:SESSION.class,code:SESSION.code,id:SESSION.id,skill:'Spelling',activity:'Spell Twister — Round '+(ctRound+1)+' (verses '+(a0+1)+'–'+(a0+len)+')',score:ctRScore,max:len,percent:pct,noCert:true,detail:'dictation of the pronunciation poem'}); } }catch(e){}
       var dn=document.getElementById('icanPW-ctdone'); if(dn){ dn.style.display='';
         var medal=pct>=90?'🏆':pct>=70?'🌟':pct>=50?'👍':'💪';
         dn.innerHTML='<h4>'+medal+' Round '+(ctRound+1)+' complete!</h4><div class="sc">Score <b>'+ctRScore+' / '+len+'</b> ('+pct+'%)</div>'
+          +(cert?'<div style="margin:2px 0 12px"><button type="button" id="icanPW-ctcert" style="background:#e0960f;font-size:.95rem;padding:9px 18px">🏅 See my certificate</button></div>':'')
           +'<div class="pw-ct-btns"><button type="button" class="pri" id="icanPW-ctretry">↻ Try this round</button>'
           +(ctRound+1<CT_ROUNDS?'<button type="button" id="icanPW-ctnextr" style="background:var(--pw-teal)">Next round →</button>':'')
           +'<button type="button" class="ghost" id="icanPW-ctchoose">← Choose round</button></div>';
+        var cb=document.getElementById('icanPW-ctcert'); if(cb)cb.addEventListener('click',function(){ try{ if(typeof wcCertOpen==='function') wcCertOpen(cert.id); }catch(e){} });
         var rt=document.getElementById('icanPW-ctretry'); if(rt)rt.addEventListener('click',function(){ ctStartRound(ctRound); });
         var nx=document.getElementById('icanPW-ctnextr'); if(nx)nx.addEventListener('click',function(){ ctStartRound(ctRound+1); });
         var ch=document.getElementById('icanPW-ctchoose'); if(ch)ch.addEventListener('click',showPicker); }
     }
     function ctSubmit(){ if(ctLocked){ ctNext(); return; }
       var inp=document.getElementById('icanPW-ctin'); var typed=inp?inp.value:''; var want=allLines[gIdx()];
-      var ok=(ctNorm(typed)!=='' && ctNorm(typed)===ctNorm(want)); ctReveal(ok); }
+      ctTyped[gIdx()]=typed; var ok=(ctNorm(typed)!=='' && ctNorm(typed)===ctNorm(want)); ctReveal(ok); }
     function ctSkip(){ if(ctLocked){ ctNext(); return; } ctReveal(false); }
     function ctStart(){ showPicker(); }   /* opening the contest tab lands on the round picker */
     (function wireCt(){
@@ -33159,7 +33173,7 @@ var HH_SETS={"intro":"Which set is “the largest” depends on accent and on ho
   /* ---------- open the section (its own screen with a back button) ---------- */
   window.openSpellTwister=function(){
     try{ var o=document.getElementById('wcOv'); if(o&&o.classList.contains('open')&&typeof closeWordClub==='function') closeWordClub(); }catch(e){}
-    app().innerHTML='<div class="wrap screen"><button class="back" onclick="go(\'spellType\')">← Word Club</button>'+PW+'</div>';
+    app().innerHTML='<div class="wrap screen st-screen"><button class="back" onclick="go(\'spellType\')">← Word Club</button>'+PW+'</div>';
     try{ icanPWInit(); }catch(e){}
     try{ window.scrollTo(0,0); }catch(e){}
   };
