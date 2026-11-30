@@ -32601,6 +32601,8 @@ var HH_SETS={"intro":"Which set is “the largest” depends on accent and on ho
   /* dimmer, more see-through activity panels across all pages */
   if(!document.getElementById('stScreenCss')){ var ss=document.createElement('style'); ss.id='stScreenCss';
     ss.textContent='.wrap.screen{background:rgba(248,247,244,.80)!important}'; document.head.appendChild(ss); }
+  /* stop the Spell Twister song whenever the page navigates away */
+  try{ var _goNav=window.go; if(typeof _goNav==='function'){ window.go=function(){ try{ if(window.__pwSingStop) window.__pwSingStop(); }catch(e){} return _goNav.apply(this,arguments); }; } }catch(e){}
 
   /* a realistic honeybee (side view, head to the left) with translucent fluttering wings */
   var BEE_SVG='<svg class="pw-beeimg" viewBox="0 0 76 56" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">'
@@ -32703,6 +32705,10 @@ var HH_SETS={"intro":"Which set is “the largest” depends on accent and on ho
     #icanPW .pw-tab:hover{background:#ecdfc2;}
     #icanPW .pw-tab.on{background:var(--pw-honey);color:#fff;}
     #icanPW .pw-listen{background:var(--pw-honey);color:#fff;}
+    #icanPW .pw-sing{background:#b44a5e;color:#fff;}
+    #icanPW .pw-sing:hover{background:#963c4d;}
+    #icanPW .pw-singv{background:#5f44a0;color:#fff;}
+    #icanPW .pw-singv:hover{background:#4c3583;}
     #icanPW .pw-listen:hover{background:var(--pw-honey-d);}
     #icanPW .pw-ct-intro{text-align:center;color:#7a6a4e;font-size:.9rem;max-width:640px;margin:0 auto 14px;}
     #icanPW .pw-ct-grid{display:grid;grid-template-columns:1.5fr 1fr;gap:22px;align-items:start;}
@@ -32769,7 +32775,7 @@ var HH_SETS={"intro":"Which set is “the largest” depends on accent and on ho
   <div class="pw-tabs">
     <button type="button" class="pw-tab" data-view="explore">📖 Read</button>
     <button type="button" class="pw-tab on" data-view="contest">🏆 Spell</button>
-    <button type="button" id="icanPW-listen" class="pw-tab pw-listen" onclick="icanPWListen()">🔊 Listen &amp; Pause</button>
+    <button type="button" id="icanPW-sing" class="pw-tab pw-sing" onclick="icanPWSing()">🎵 Sing it</button>
   </div>
   <div id="icanPW-contest">
     <p class="pw-ct-intro">Hear each verse, spell it exactly as you hear it, then press <b>Spell it!</b>. Each round is <b>10 verses</b> — finish it for a score. (Capital letters and punctuation are not graded — spelling and words are.)</p>
@@ -33083,6 +33089,37 @@ var HH_SETS={"intro":"Which set is “the largest” depends on accent and on ho
     function pwResetListen(){ pwPlaying=false; pwPaused=false; var b=document.getElementById('icanPW-listen'); if(b)b.innerHTML='🔊 Listen &amp; Pause'; }
     window.icanPWReadAll=function(){try{window.speechSynthesis.cancel();var v=(typeof wcVoice==='function')?wcVoice():null;var L=allLines.length;allLines.forEach(function(ln,i){var u=new SpeechSynthesisUtterance(ln);u.lang='en-GB';u.rate=0.9;if(v)u.voice=v;u.onstart=function(){flyBeeTo(lineRows[i],true);statusEl.innerHTML='▶ Reading line <b>'+(i+1)+'</b>';};if(i===L-1)u.onend=function(){pwResetListen();};window.speechSynthesis.speak(u);});}catch(e){}};
     /* one button: Listen → Pause → Resume */
+    /* ---- "Sing it": a gentle melody loop + sing-song, pitched chanting of the verses ---- */
+    var SING={on:false,ac:null,stopMel:null,seq:0,who:'girl'};
+    window.__pwSingStop=function(){ try{ singStop(); }catch(e){} };
+    function singStopMelody(){ try{ if(SING.stopMel) SING.stopMel(); }catch(e){} SING.stopMel=null; try{ if(SING.ac){ SING.ac.close(); } }catch(e){} SING.ac=null; }
+    function singStop(){ SING.on=false; SING.seq++; try{window.speechSynthesis.cancel();}catch(e){} var b=document.getElementById('icanPW-sing'); if(b)b.innerHTML='🎵 Sing it'; }
+    function startMelody(){ try{ var AC=window.AudioContext||window.webkitAudioContext; if(!AC) return; var ac=new AC(); SING.ac=ac;
+        var master=ac.createGain(); master.gain.value=0.11; master.connect(ac.destination);
+        /* a cheerful little major-key loop (C D E G E D C …) */
+        var tune=[523.25,587.33,659.25,783.99,659.25,587.33,523.25,587.33,659.25,587.33,523.25,0];
+        var dur=0.42, t0=ac.currentTime+0.06, stopped=false, bar=tune.length*dur;
+        function note(f,t,d){ if(!f) return; var o=ac.createOscillator(); o.type='triangle'; o.frequency.value=f; var g=ac.createGain();
+          g.gain.setValueAtTime(0,t); g.gain.linearRampToValueAtTime(.85,t+.04); g.gain.exponentialRampToValueAtTime(.001,t+d*.92); o.connect(g); g.connect(master); o.start(t); o.stop(t+d+.02); }
+        function schedule(base){ for(var k=0;k<tune.length;k++) note(tune[k], base+k*dur, dur); }
+        schedule(t0); var next=t0+bar;
+        var iv=setInterval(function(){ if(stopped){ clearInterval(iv); return; } while(next < ac.currentTime+1.2){ schedule(next); next+=bar; } },500);
+        SING.stopMel=function(){ stopped=true; clearInterval(iv); try{ master.gain.setTargetAtTime(0,ac.currentTime,.12); }catch(e){} };
+      }catch(e){} }
+    window.icanPWSingVoice=function(){ SING.who=(SING.who==='girl')?'boy':'girl'; var b=document.getElementById('icanPW-singv'); if(b)b.innerHTML=(SING.who==='girl')?'👧 Girl':'👦 Boy'; if(typeof wcSetGender==='function') wcSetGender(SING.who==='girl'?'f':'m'); if(SING.on){ singStop(); setTimeout(function(){ window.icanPWSing(); },120); } };
+    window.icanPWSing=function(){ if(SING.on){ singStop(); return; }
+      if(vExplore&&vExplore.style.display==='none'){ var et=document.querySelector('#icanPW .pw-tab[data-view="explore"]'); if(et)et.click(); }
+      SING.on=true; var myseq=++SING.seq; var b=document.getElementById('icanPW-sing'); if(b)b.innerHTML='⏹ Stop singing';
+      try{window.speechSynthesis.cancel();}catch(e){}
+      var v=(typeof wcVoice==='function')?wcVoice():null;
+      var pitch=[1.55,1.3,1.65,1.4,1.6,1.35,1.5,1.25];   /* melodic rise & fall; high = young/bright */
+      (function sline(i){ if(!SING.on||myseq!==SING.seq) return; if(i>=allLines.length){ statusEl.innerHTML='🎵 That’s the whole song!'; singStop(); return; }
+        flyBeeTo(lineRows[i],true); statusEl.innerHTML='🎵 Singing line <b>'+(i+1)+'</b>';
+        var u=new SpeechSynthesisUtterance(allLines[i]); u.lang='en-GB'; if(v)u.voice=v; u.rate=.9; u.pitch=pitch[i%pitch.length];
+        u.onend=function(){ if(SING.on&&myseq===SING.seq) setTimeout(function(){ sline(i+1); },90); };
+        u.onerror=function(){ if(SING.on&&myseq===SING.seq) setTimeout(function(){ sline(i+1); },90); };
+        try{ window.speechSynthesis.speak(u); }catch(e){ singStop(); } })(0);
+    };
     window.icanPWListen=function(){ var sy=window.speechSynthesis; if(!sy) return;
       if(!pwPlaying){ if(vExplore&&vExplore.style.display==='none'){ var et=document.querySelector('#icanPW .pw-tab[data-view="explore"]'); if(et)et.click(); } icanPWReadAll(); pwPlaying=true; pwPaused=false; var b=document.getElementById('icanPW-listen'); if(b)b.innerHTML='⏸ Pause'; }
       else if(!pwPaused){ try{sy.pause();}catch(e){} pwPaused=true; var b2=document.getElementById('icanPW-listen'); if(b2)b2.innerHTML='▶ Resume'; }
@@ -33102,7 +33139,7 @@ var HH_SETS={"intro":"Which set is “the largest” depends on accent and on ho
     var tabs=document.querySelectorAll('#icanPW .pw-tab[data-view]');
     tabs.forEach(function(tb){ tb.addEventListener('click',function(){
       tabs.forEach(function(x){x.classList.remove('on');}); tb.classList.add('on');
-      try{window.speechSynthesis.cancel();}catch(e){} pwResetListen();
+      try{window.speechSynthesis.cancel();}catch(e){} pwResetListen(); try{singStop();}catch(e){}
       if(tb.getAttribute('data-view')==='contest'){ vExplore.style.display='none'; vContest.style.display=''; if(!ctStarted) ctStart(); }
       else { vContest.style.display='none'; vExplore.style.display=''; }
     }); });
