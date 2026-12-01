@@ -31554,7 +31554,7 @@ function ihBang(){ try{
   var used=[]; [0,2000].forEach(function(t0){ setTimeout(function(){ if(!document.querySelector('#app .ihs')) return; var p=null;
     for(var tr=0;tr<25;tr++){ var q=orbitPt(); if(q&&used.every(function(u){ return Math.hypot(u[0]-q[0],u[1]-q[1])>innerWidth*0.22; })){ p=q; break; } } if(!p) p=orbitPt(); if(!p) return; used.push(p);
     ihComet(p[0],p[1],.55,900,null,60); },t0); });
-  setTimeout(function(){ var c2=document.querySelector('#app .ihs .ih-center'); if(!c2) return; var bb=c2.getBoundingClientRect(), cx=bb.left+bb.width/2, cy=bb.top+bb.height/2;
+  setTimeout(function(){ var c2=document.querySelector('#app .ihs .ih-center .ih-clogo')||document.querySelector('#app .ihs .ih-center'); if(!c2) return; var bb=c2.getBoundingClientRect(), cx=bb.left+bb.width/2, cy=bb.top+bb.height/2;
     var dim=document.createElement('div'); dim.className='ih-dim'; ihFx().appendChild(dim); dim.style.setProperty('--fx',cx+'px'); dim.style.setProperty('--fy',cy+'px');
     ihPlay('hit',1);
     ihComet(cx,cy,1,1550,function(){
@@ -31584,7 +31584,7 @@ function ihInit(){
   try{ var oldL=document.getElementById('ihs-layer'); if(oldL) oldL.remove(); var L=document.createElement('div'); L.id='ihs-layer'; L.className='ihs';
     ['ih-jm','ih-sp','ih-wkm','ih-rtip'].forEach(function(id){ var e=document.getElementById(id); if(e) L.appendChild(e); }); document.body.appendChild(L); }catch(e){}
   try{ var src=''; var tmp=document.createElement('div'); tmp.innerHTML=(typeof ICAN_EMBLEM_SVG!=='undefined'?ICAN_EMBLEM_SVG:''); var bi=tmp.querySelector('img'); if(bi) src=bi.getAttribute('src');
-    var ce=root.querySelector('.ih-center'); if(ce&&src){ ce.insertAdjacentHTML('beforeend','<div class="ih-globe"><div class="ih-globe-ball" style="--ilogo:url(&quot;'+src+'&quot;)"><span class="ih-globe-tex"></span><span class="ih-globe-sh"></span></div></div>'); ce.setAttribute('title','Continue where you left off'); } }catch(e){}
+    var ce=root.querySelector('.ih-center'); if(ce&&src){ ce.insertAdjacentHTML('beforeend','<img class="ih-clogo" alt="iCAN" src="'+src+'">'); ce.setAttribute('title','Continue where you left off'); } }catch(e){}
   ihOrbit(root); ihPlanets(root);
   if(IH_BANG) clearInterval(IH_BANG); IH_BANG=setInterval(function(){ if(!document.querySelector('#app .ihs')){ clearInterval(IH_BANG); IH_BANG=null; return; } ihBang(); },71000);
   var r=document.getElementById('ih-rocket'), t=document.getElementById('ih-rtip'), hideT;
@@ -33550,23 +33550,28 @@ var GR_HARD=[{"q":"By the time the inspectors arrive, the staff ___ every record
   if(!document.getElementById('ihSunCss')){
     var st=document.createElement('style'); st.id='ihSunCss';
     st.textContent=
-      /* the centre: a warm core with SHORT rays that flash MUCH brighter every ~5s */
-      '.ih-center.ih-sun-mode,.ihs .ih-center.ih-sun-mode{background:radial-gradient(circle,rgba(255,247,215,.6) 0 42%,rgba(255,224,140,.2) 72%,transparent 100%)!important;border:0!important;animation:ihk-sunpulse 5s ease-in-out infinite!important;overflow:visible!important}'
-      +'@keyframes ihk-sunpulse{0%,100%{box-shadow:0 0 12px 5px rgba(255,232,155,.55),0 0 24px 10px rgba(255,220,125,.28);filter:brightness(1)}50%{box-shadow:0 0 16px 9px rgba(255,248,205,1),0 0 34px 15px rgba(255,236,160,.95),0 0 0 3px rgba(255,252,220,.7);filter:brightness(1.7)}}'
-      /* the RWD logo — flat (not a rotating globe), bigger, at the core, with a bright glowing contour */
-      +'.ih-center.ih-sun-mode .ih-globe{display:flex!important;transform:scale(1.25)!important;z-index:3;position:relative;filter:drop-shadow(0 1px 4px rgba(0,0,0,.4))}'
-      +'.ih-center.ih-sun-mode .ih-globe-ball{background:transparent!important;overflow:visible!important;animation:ihk-logoglow 5s ease-in-out infinite}'
-      +'@keyframes ihk-logoglow{0%,100%{box-shadow:0 0 0 1.5px rgba(255,241,190,.85),0 0 9px 3px rgba(255,226,135,.7),0 0 18px 6px rgba(255,212,110,.4)}50%{box-shadow:0 0 0 2.5px rgba(255,250,215,1),0 0 20px 7px rgba(255,238,160,1),0 0 40px 14px rgba(255,224,120,.72)}}'
-      +'.ih-center.ih-sun-mode .ih-globe-tex{width:100%!important;background-repeat:no-repeat!important;background-size:contain!important;background-position:center!important;background-color:transparent!important;animation:none!important}'
-      +'.ih-center.ih-sun-mode .ih-globe-sh{display:none!important}.ih-center.ih-sun-mode .ih-globe::after{display:none!important}'
+      /* the centre is the iCAN-RWD emblem exactly like the sign-in page: clean badge, no spin,
+         with the same LIMITED, BRIGHT glow (short rays) that pulses */
+      '.ih-center.ih-sun-mode,.ihs .ih-center.ih-sun-mode{background:transparent!important;border:0!important;box-shadow:none!important;animation:none!important;overflow:visible!important}'
+      +'.ihs .ih-center.ih-sun-mode .ih-clogo,.ih-center.ih-sun-mode .ih-clogo{display:block!important;position:relative;z-index:3;width:84%!important;height:84%!important;max-width:84%;margin:auto;object-fit:cover;border-radius:50%;box-shadow:0 0 0 4px rgba(238,244,255,.98),0 0 14px 4px rgba(200,220,250,.98),0 0 24px 6px rgba(150,188,236,.72)!important;animation:ihk-spin 42s linear infinite!important;transform-origin:50% 50%!important;transform-style:flat!important;backface-visibility:visible!important;will-change:transform!important}'
+      +'@keyframes ihk-spin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}'
+      +'.ih-center.ih-sun-mode::before{display:none!important}'
       +'.ih-center.ih-sun-mode .ih-cring,.ih-center.ih-sun-mode .ih-clight,.ih-center.ih-sun-mode .ih-logo,.ih-center.ih-sun-mode>small,.ih-center.ih-sun-mode .ih-cont{display:none!important}'
       +'.ih-center.ih-sun-mode .ih-slogan{display:none!important}'
+      /* kill the radial ray corona behind the centre (the spokes that flared every few seconds) */
+      +'.ihs .ih-sun-corona,.ihs .ih-sun-corona::before,.ihs .ih-sun-corona::after{display:none!important;animation:none!important;background:none!important}'
       /* glowing rings around the main planets — each a different colour (like Earth\'s blue halo) */
       +'.ihs .ih-c-read .ih-pl{box-shadow:0 0 15px 4px rgba(96,176,255,.9),0 0 38px 12px rgba(96,176,255,.4)!important}'
       +'.ihs .ih-c-write .ih-pl{box-shadow:0 0 15px 4px rgba(255,118,78,.9),0 0 38px 12px rgba(255,118,78,.4)!important}'
-      +'.ihs .ih-c-design .ih-pl{box-shadow:0 0 15px 4px rgba(176,126,255,.9),0 0 38px 12px rgba(176,126,255,.4)!important}'
+      /* recolour the Design planet to a luminous aqua/teal ice-giant */
+      +'.ihs .ih-c-design .ih-pl{filter:saturate(1.55) brightness(1.12) hue-rotate(155deg)!important}'
       /* Design planet: its ring in two different colours (gold band + teal rim) */
-      +'.ihs .ih-c-design .ih-pring{border-color:#ffc94d!important;box-shadow:0 0 0 3px rgba(83,201,190,.6),0 0 10px rgba(255,201,77,.5),inset 0 0 0 3px rgba(255,255,255,.22)!important}';
+      +'.ihs .ih-c-design{scale:.8!important;box-shadow:0 0 26px 9px rgba(86,210,255,.95),0 0 64px 24px rgba(86,210,255,.5),0 0 110px 40px rgba(120,160,255,.25),0 14px 30px rgba(0,0,0,.3)!important}'
+      /* planets are not perfect circles — give them a slight real-world oblate (equatorial) bulge */
+      +'.ihs .ih-core,.ihs .ih-sat{aspect-ratio:1/.92!important}'
+      +'.ihs .ih-sat{margin-top:-4.6%!important}'
+      /* the original natural Saturn ring (base tan band + lavender glow), kept broad; overall size reduced via the planet scale above */
+      +'.ihs .ih-c-design .ih-pring{width:182%!important;left:-41%!important;top:35%!important;height:33%!important;transform:rotate(-18deg)!important}';
     document.head.appendChild(st);
   }
 
